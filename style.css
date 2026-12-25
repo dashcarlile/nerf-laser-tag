@@ -54,3 +54,4 @@ button{touch-action:manipulation}
 .solo-tv[data-phase=lobby] #stage{display:block}
 .solo-tv #stage::after{content:"Tap to show the controls";display:block;text-align:center;color:var(--dim);padding:12px}
 @media(max-height:500px){.tv #stage{font-size:13px;padding-top:4px}.tv .clock{font-size:3.6em}.tv .board li{padding:5px 14px}.tv .winner{padding:10px}}
+.callout{font-size:2em;font-weight:700;color:var(--c0);line-height:1.2;overflow-wrap:anywhere}

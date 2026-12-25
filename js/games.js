@@ -31,6 +31,39 @@ export const MODES = {
   test: { name: "Test Fire", tag: "Check a blaster on your own", min: 1, mins: 5, test: true,
     how: "No scoring. Pull the trigger and each shot shows up on the scoreboard. With two blasters you can check hits too.",
     winner: g => ({ title: "Test finished", ids: g.players.map(p => p.id) }) },
+  target: { name: "Target Practice", tag: "Solo: shoot a propped-up blaster", min: 2, unit: "blasters", mins: 1, cooldown: 1, solo: true,
+    how: "One person, two or more blasters. The first blaster in the list is yours. Prop the others up as targets with the red dome facing you. Each hit is 10 points, and knocking a target out is 25 more. It pops back up a few seconds later.",
+    setup(g) { g.players.forEach((p, i) => g.role(p, i ? "Target" : "Shooter", i ? BLUE : RED)); },
+    hit(g, s) { if (s.role === "Shooter") g.add(s, 10); },
+    kill(g, s) { if (s?.role === "Shooter") g.add(s, 25); },
+    winner(g) { const s = g.players[0]; return { title: `${s.name} scored ${s.score}`, ids: [s.id] }; } },
+  draw: { name: "Quick Draw", tag: "Solo: how fast can you fire?", min: 1, mins: 5, rounds: 5, solo: true,
+    how: "Works with one blaster. Wait for the beep and FIRE!, then shoot as fast as you can. Five rounds, and faster shots score more. Shooting early costs 10. It times your trigger, not your aim.",
+    setup(g) { g.round = 0; for (const p of g.players) p.best = null; nextDraw(g); },
+    tick(g) {
+      if (g.signalAt == null) { if (g.elapsed >= g.readyAt) { g.signalAt = g.now; g.banner = "FIRE!"; g.fx.signal?.(); } }
+      else if (g.now - g.signalAt > 5) endDraw(g);
+    },
+    shot(g, p, t) {
+      if (t < g.quietUntil || g.fired.has(p.id)) return;
+      if (g.signalAt == null) { g.add(p, -10); g.fx.feed?.(`${p.name} fired too early`); g.readyAt = Math.ceil(g.now) + 2 + Math.floor(g.rng() * 5); g.quietUntil = t + 1; return; }
+      const s = Math.max(0, t - g.signalAt);
+      g.fired.add(p.id); p.best = Math.min(p.best ?? Infinity, s);
+      g.add(p, Math.max(5, Math.round(100 - s * 50))); g.fx.feed?.(`Round ${g.round + 1}: ${p.name} ${s.toFixed(2)} seconds`);
+      if (g.fired.size === g.players.length) endDraw(g);
+    },
+    winner(g) {
+      const w = topScore(g), b = Math.min(...g.players.map(p => p.best ?? Infinity));
+      return { title: g.players.length > 1 ? winners(w).title : b < Infinity ? `Best draw: ${b.toFixed(2)} seconds` : "No shots fired", ids: w.map(p => p.id) };
+    } },
+  tag: { name: "Tag", tag: "You're It! One hit passes it on", min: 2, mins: 5, live: true,
+    how: "Whoever is It turns red and everyone else is blue. If you're It, hit anyone once to make them It. No tag-backs for 3 seconds. You earn 1 point for every second you're not It.",
+    setup(g) { for (const p of g.players) g.role(p, "", BLUE); g.safeUntil = 0; makeIt(g, pick(g, g.players)); },
+    hit(g, s, v) {
+      if (s.role !== "It" || (v === g.lastIt && g.now < g.safeUntil)) return;
+      g.role(s, "", BLUE); g.lastIt = s; g.safeUntil = g.now + 3; makeIt(g, v);
+    },
+    tick(g) { for (const p of g.players) if (p.role !== "It") g.add(p, 1); } },
   ffa: { name: "Free-for-All", tag: "Everyone for themselves", min: 2, mins: 5, frenzy: 30, ...classic,
     how: "Tag +25, hit +1, getting tagged −5. Points double in the last 30 seconds." },
   team: { name: "Team Battle", tag: "2 to 4 teams, highest total wins", min: 2, mins: 5, teams: true, frenzy: 30, ...classic,
@@ -126,6 +159,9 @@ export const MODES = {
     } },
 };
 
+function makeIt(g, p) { g.role(p, "It", RED); g.say(`${p.name} is It!`); g.fx.signal?.(); }
+function nextDraw(g) { g.signalAt = null; g.fired = new Set(); g.banner = "Wait"; g.quietUntil = g.now + 1; g.readyAt = Math.ceil(g.now) + 3 + Math.floor(g.rng() * 5); }
+function endDraw(g) { if (++g.round >= g.mode.rounds) g.finish("Five rounds done"); else nextDraw(g); }
 function crown(g, p) { g.role(p, "King", RED); g.say(`${p.name} is the King!`); }
 function newVip(g, team, old) {
   if (old) old.role = "";
@@ -146,7 +182,7 @@ export class Game {
   // fx: { team(p, colour), stop(p), say(text), feed(text) } are the engine's only effects on the outside world.
   constructor(modeId, players, settings, fx, rng = Math.random) {
     const m = this.mode = MODES[modeId];
-    Object.assign(this, { modeId, set: settings, fx, rng, elapsed: 0, over: false, reason: "", frenzy: false });
+    Object.assign(this, { modeId, set: settings, fx, rng, elapsed: 0, now: 0, banner: "", over: false, reason: "", frenzy: false });
     this.secs = settings.mins * 60;
     const limit = m.lives ? settings.lives : NO_LIMIT;
     this.players = players.map((p, i) => ({ id: p.id, name: p.name, pid: i + 1, team: m.teams ? p.team : null,
@@ -200,7 +236,9 @@ export class Game {
     p.down = false; p.hp = p.maxHP;
     if (p.hw !== SOLO) this.fx.team?.(p, p.hw);   // in case a colour change was missed while down
   }
+  shot(id, now) { if (!this.over) { this.now = Math.max(this.now, now); this.mode.shot?.(this, this.byId(id), now); } }
   tick(elapsed) {   // call often: rules run once per whole second
+    this.now = Math.max(this.now, elapsed);
     while (!this.over && this.elapsed < Math.floor(elapsed)) {
       this.elapsed++;
       if (this.mode.frenzy && !this.frenzy && this.secs > 90 && this.secs - this.elapsed <= this.mode.frenzy) {

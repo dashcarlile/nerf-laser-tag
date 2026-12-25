@@ -1,5 +1,5 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=3";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=3";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=4";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=4";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -25,7 +25,7 @@ function drawStage(s) {
   const done = s.phase === "result";
   const head = done
     ? `<div class="winner"><p class="modename">${esc(s.mode)} · ${esc(s.result.reason)}</p><h2>${esc(s.result.title)}</h2></div>`
-    : `<div class="top"><p class="modename">${esc(s.mode)}${s.frenzy ? " · <b>Points ×2</b>" : ""}</p><div class="clock ${s.phase === "countdown" ? "count" : s.left <= 10 || s.frenzy || s.clock === "FIRE!" ? "hot" : ""}">${esc(s.clock)}</div>${s.callout ? `<p class="callout">${esc(s.callout)}</p>` : ""}</div>`;
+    : `<div class="top"><p class="modename">${esc(s.mode)}${s.frenzy ? " · <b>Points ×2</b>" : ""}</p><div class="clock ${s.phase === "countdown" ? "count" : s.left <= 10 || s.frenzy || /^(FIRE|DRAW)!$/.test(s.clock) ? "hot" : ""}">${esc(s.clock)}</div>${s.callout ? `<p class="callout">${esc(s.callout)}</p>` : ""}</div>`;
   const teams = s.teamScores ? `<div class="teams">${s.teamScores.map(t => `<div class="team t${t.team}"><span>${TEAMS[t.team]}</span><b>${t.score}</b></div>`).join("")}</div>` : "";
   const rows = s.players.map((p, i) => {
     const status = p.out ? "Out" : !p.up ? "Out of range" : p.down ? "Down" : "";
@@ -54,7 +54,7 @@ function host() {
   let game = null, phase = "lobby", startAt = 0, count = 0, feed = [], skip = false, run = 0, lastBeep = 0, lock = null, result = null, best = null;
   let modeId = store.get("mode", "ffa");
   if (!MODES[modeId]) modeId = "ffa";
-  const settings = () => ({ ...{ mins: MODES[modeId].mins, lives: MODES[modeId].lives, target: MODES[modeId].target, bombs: MODES[modeId].bombs, cooldown: MODES[modeId].cooldown ?? 5, count: 10 }, ...store.get("set:" + modeId, {}) });
+  const settings = () => ({ ...{ mins: MODES[modeId].mins, lives: MODES[modeId].lives, target: MODES[modeId].target, bombs: MODES[modeId].bombs, cooldown: MODES[modeId].cooldown ?? 5, count: 10, ...MODES[modeId].extra }, ...store.get("set:" + modeId, {}) });
   const others = b => game.players.filter(p => p.pid !== b.pid).map(p => p.pid);
   const blasterOf = p => blasters.find(b => b.id === p.id);
   const inGame = b => game?.byId(b.id);
@@ -168,7 +168,7 @@ function host() {
   setInterval(() => {   // bots pick someone worth shooting
     const all = blasters.filter(b => b.bot && b.playing && b.up);
     for (const b of all) {
-      if (Math.random() > .45 || (game?.mode.shot && game.banner !== "FIRE!")) continue;
+      if (Math.random() > .45 || (game?.mode.shot && !/^(FIRE|DRAW)!$/.test(game.banner))) continue;
       const foes = all.filter(x => x !== b && (b.s.team === 2 || b.s.team !== x.s.team));
       b.shoot(foes[Math.floor(Math.random() * foes.length)]);
     }
@@ -184,12 +184,13 @@ function host() {
         ${m.teams ? `<select data-team="${i}" aria-label="Team">${TEAMS.map((t, n) => `<option value="${n}" ${n === b.team ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
         <small>${b.bot ? "Practice bot" : b.typeName} · ${b.up ? "Connected" : "Connecting…"}${b.battery != null && !b.bot ? ` · Battery ${b.battery}%` : ""}</small>
         <button class="quiet" data-drop="${i}">Remove</button></li>`).join("") || `<li class="empty">No blasters yet. Add yours, or add a few bots to try it out.</li>`;
-    $("shuffle").hidden = !m.teams || blasters.length < 2;
+    $("shuffle").hidden = !(m.teams && blasters.length > 1) && !(m.max && blasters.length > m.max);
+    $("shuffle").textContent = m.max ? "Pick a random pair" : "Shuffle teams";
     $("modes").innerHTML = Object.entries(MODES).map(([id, x]) => `<button data-mode="${id}" aria-pressed="${id === modeId}"><b>${x.name}</b><span>${x.tag}</span><small>${x.min}+ ${x.unit ?? (x.min > 1 ? "players" : "player")}</small></button>`).join("");
-    $("how").textContent = m.how + (m.live ? " Roles change mid-game, so everyone should stay within Bluetooth range." : "");
+    $("how").textContent = m.how + (m.live ? " Stay within Bluetooth range of the phone." : "");
     const f = (k, l, min, max) => `<label>${l}<input type="number" data-set="${k}" value="${s[k]}" min="${min}" max="${max}"></label>`;
     if (!$("settings").contains(document.activeElement))
-      $("settings").innerHTML = f("mins", "Minutes", 1, 60) + (m.lives ? f("lives", "Lives", 1, 20) : "") + (m.target ? f("target", "Tags to win", 1, 50) : "") + (m.bombs ? f("bombs", "Bomb lives", 1, 10) : "") + f("cooldown", "Respawn beeps", 1, 60) + f("count", "Countdown (sec)", 0, 60);
+      $("settings").innerHTML = f("mins", "Minutes", 1, 60) + (m.lives ? f("lives", "Lives", 1, 20) : "") + (m.target ? f("target", "Tags to win", 1, 50) : "") + (m.bombs ? f("bombs", "Bomb lives", 1, 10) : "") + (m.extra ? f("paces", "Paces", 1, 30) + f("paceSecs", "Seconds per pace", 1, 5) + f("wins", "Rounds to win", 1, 10) : "") + f("cooldown", "Respawn beeps", 1, 60) + f("count", "Countdown (sec)", 0, 60);
     const sides = new Set(ready.map(b => b.team)).size;
     const why = ready.length < m.min ? `Needs ${m.min} connected ${m.unit ?? "players"} (${ready.length} now)` : m.teams && sides < 2 ? "Put players on at least two teams" : "";
     $("start").disabled = !!why; $("start").textContent = why || `Start ${m.name}`;
@@ -210,7 +211,7 @@ function host() {
     return b.setup({ pid: p.pid, team: p.hw, lives: p.startLives === NO_LIMIT ? NO_LIMIT : p.livesLeft, secs: secs + 10, cooldown: settings().cooldown, others: others(b) });
   }
   async function start() {
-    const list = blasters.filter(b => b.up), my = ++run;
+    const list = blasters.filter(b => b.up).slice(0, MODES[modeId].max), my = ++run;
     feed = []; result = null; skip = false; phase = "setup";
     game = new Game(modeId, list, settings(), {
       team: (p, hw) => { if (phase === "live") blasterOf(p)?.setTeam(hw); },
@@ -270,6 +271,7 @@ function host() {
   if (TOUCH) $("tvbtn").textContent = "Big scoreboard";
   $("stage").addEventListener("click", () => document.body.classList.remove("tv", "solo-tv"));
   $("shuffle").onclick = () => {
+    if (MODES[modeId].max) { for (let i = blasters.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [blasters[i], blasters[j]] = [blasters[j], blasters[i]]; } return lobby(); }
     const n = Math.max(2, new Set(blasters.map(b => b.team)).size), mixed = blasters.map(b => [Math.random(), b]).sort((a, b) => a[0] - b[0]);
     mixed.forEach(([, b], i) => { b.team = i % n; keep(b); }); lobby();
   };

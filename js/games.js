@@ -56,6 +56,28 @@ export const MODES = {
       const w = topScore(g), b = Math.min(...g.players.map(p => p.best ?? Infinity));
       return { title: g.players.length > 1 ? winners(w).title : b < Infinity ? `Best draw: ${b.toFixed(2)} seconds` : "No shots fired", ids: w.map(p => p.id) };
     } },
+  western: { name: "Western Showdown", tag: "Count your paces, turn and draw", min: 2, max: 2, mins: 15, cooldown: 1, live: true,
+    extra: { paces: 10, paceSecs: 1, wins: 3 },
+    how: "A duel for the first two blasters in the list. Stand back to back and take one step for each number called. After the last pace there's a pause, then a beep and DRAW! Turn and fire: the first hit wins the round. Fire early and your rival gets the round.",
+    setup(g) { g.players.forEach((p, i) => g.role(p, "", i ? BLUE : RED)); g.round = 0; newDuel(g, "Back to back."); },
+    tick(g) {
+      if (g.elapsed < g.at) return;
+      if (g.stage === "rest") {
+        const down = g.players.find(p => p.down);
+        if (down) { g.banner = "Wait"; return; }   // a knocked-out blaster needs a few seconds to come back
+        g.stage = "walk"; g.pace = 0;
+      }
+      if (g.stage === "walk") {
+        if (g.pace < g.set.paces) { g.pace++; g.banner = String(g.pace); g.fx.say?.(g.banner); g.at = g.elapsed + g.set.paceSecs; }
+        else { g.stage = "hold"; g.banner = "Steady"; g.at = g.elapsed + 1 + Math.floor(g.rng() * 4); }
+      } else if (g.stage === "hold") { g.stage = "draw"; g.banner = "DRAW!"; g.drawAt = g.now; g.at = g.elapsed + 15; g.fx.signal?.(); }
+      else if (g.stage === "draw") newDuel(g, "Nobody hit. Go again.");
+    },
+    shot(g, p) {
+      if (g.stage !== "walk" && g.stage !== "hold") return;
+      winDuel(g, g.players.find(x => x !== p), `${p.name} fired early!`);
+    },
+    hit(g, s) { if (g.stage === "draw") winDuel(g, s, `Hit in ${Math.max(0, g.now - g.drawAt).toFixed(1)} seconds.`); } },
   tag: { name: "Tag", tag: "You're It! One hit passes it on", min: 2, mins: 5, live: true,
     how: "Whoever is It turns red and everyone else is blue. If you're It, hit anyone once to make them It. No tag-backs for 3 seconds. You earn 1 point for every second you're not It.",
     setup(g) { for (const p of g.players) g.role(p, "", BLUE); g.safeUntil = 0; makeIt(g, pick(g, g.players)); },
@@ -159,6 +181,12 @@ export const MODES = {
     } },
 };
 
+function newDuel(g, text) { g.stage = "rest"; g.banner = "Ready"; g.at = g.elapsed + 5; g.say(`${text} Round ${g.round + 1}.`); }
+function winDuel(g, p, why) {
+  p.score++; g.round++;
+  if (p.score >= g.set.wins) { g.fx.feed?.(why); return g.finish(`${p.score} rounds won`); }
+  newDuel(g, `${why} ${p.name} takes it.`);
+}
 function makeIt(g, p) { g.role(p, "It", RED); g.say(`${p.name} is It!`); g.fx.signal?.(); }
 function nextDraw(g) { g.signalAt = null; g.fired = new Set(); g.banner = "Wait"; g.quietUntil = g.now + 1; g.readyAt = Math.ceil(g.now) + 3 + Math.floor(g.rng() * 5); }
 function endDraw(g) { if (++g.round >= g.mode.rounds) g.finish("Five rounds done"); else nextDraw(g); }

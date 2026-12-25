@@ -1,0 +1,295 @@
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js";
+
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const store = {
+  get(k, d) { try { return JSON.parse(localStorage.getItem("nerf:" + k)) ?? d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem("nerf:" + k, JSON.stringify(v)); } catch {} },
+};
+const TV = new URLSearchParams(location.search).has("tv");
+const channel = window.BroadcastChannel ? new BroadcastChannel("nerf-laser-tag") : { postMessage() {} };
+const APPLE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const TOUCH = matchMedia("(pointer: coarse)").matches || APPLE;
+
+// ---------- scoreboard: drawn from a plain snapshot, so the TV window shows exactly the same thing ----------
+function teamClass(p, s) { return s.teams ? `t${p.team}` : p.role ? `t${p.hw}` : "solo"; }
+function drawStage(s) {
+  const el = $("stage");
+  if (s.phase === "lobby") {
+    el.innerHTML = `<div class="idle"><p class="modename">${esc(s.mode)}</p><h2>Get ready</h2><p>${esc(s.how)}</p><div class="chips">${s.players.map(p => `<span class="chip ${s.teams ? "t" + p.team : "solo"}">${esc(p.name)}</span>`).join("")}</div></div>`;
+    return;
+  }
+  const done = s.phase === "result";
+  const head = done
+    ? `<div class="winner"><p class="modename">${esc(s.mode)} · ${esc(s.result.reason)}</p><h2>${esc(s.result.title)}</h2></div>`
+    : `<div class="top"><p class="modename">${esc(s.mode)}${s.frenzy ? " · <b>Points ×2</b>" : ""}</p><div class="clock ${s.phase === "countdown" ? "count" : s.left <= 10 || s.frenzy ? "hot" : ""}">${esc(s.clock)}</div></div>`;
+  const teams = s.teamScores ? `<div class="teams">${s.teamScores.map(t => `<div class="team t${t.team}"><span>${TEAMS[t.team]}</span><b>${t.score}</b></div>`).join("")}</div>` : "";
+  const rows = s.players.map((p, i) => {
+    const status = p.out ? "Out" : !p.up ? "Out of range" : p.down ? "Down" : "";
+    const hp = p.maxHP ? Math.round(100 * Math.max(0, p.hp ?? 0) / p.maxHP) : 0;
+    return `<li class="${teamClass(p, s)} ${p.out && !done ? "isout" : ""} ${done && s.result.ids.includes(p.id) ? "won" : ""}">
+      <span class="rank">${i + 1}</span>
+      <div class="who"><b>${esc(p.name)}</b>${p.role ? `<em>${esc(p.role)}</em>` : ""}${p.targetName && !done ? `<em>Target: ${esc(p.targetName)}</em>` : ""}${status && !done ? `<i>${status}</i>` : ""}
+        ${done ? "" : `<div class="hp" role="img" aria-label="Health ${hp}%"><div style="width:${hp}%"></div></div>`}</div>
+      <div class="stats"><span><b>${p.kills}</b>tags</span><span><b>${p.deaths}</b>downs</span>${p.lives == null ? "" : `<span><b>${p.lives}</b>lives</span>`}<span><b>${p.shots ? Math.min(100, Math.round(100 * p.hits / p.shots)) + "%" : "–"}</b>aim</span></div>
+      <span class="score">${p.score}</span></li>`;
+  }).join("");
+  el.innerHTML = head + teams + `<ol class="board">${rows}</ol>` + (s.awards?.length ? `<div class="awards">${s.awards.map(a => `<div><span>${a[0]}</span><b>${esc(a[1])}</b><small>${esc(a[2])}</small></div>`).join("")}</div>` : "")
+    + (done ? "" : `<ul class="feed">${s.feed.map(f => `<li>${esc(f)}</li>`).join("")}</ul>`);
+}
+
+if (TV) {
+  document.body.classList.add("tv");
+  channel.onmessage = e => { if (e.data.stage) drawStage(e.data.stage); };
+  channel.postMessage({ hello: true });
+  $("stage").innerHTML = `<div class="idle"><h2>Scoreboard</h2><p>Waiting for the host window. Press F11 for full screen.</p></div>`;
+} else host();
+
+// ---------- host ----------
+function host() {
+  const blasters = [];
+  let game = null, phase = "lobby", startAt = 0, count = 0, feed = [], skip = false, run = 0, lastBeep = 0, lock = null, result = null;
+  let modeId = store.get("mode", "ffa");
+  if (!MODES[modeId]) modeId = "ffa";
+  const settings = () => ({ ...{ mins: MODES[modeId].mins, lives: MODES[modeId].lives, target: MODES[modeId].target, bombs: MODES[modeId].bombs, cooldown: 5, count: 10 }, ...store.get("set:" + modeId, {}) });
+  const others = b => game.players.filter(p => p.pid !== b.pid).map(p => p.pid);
+  const blasterOf = p => blasters.find(b => b.id === p.id);
+  const inGame = b => game?.byId(b.id);
+
+  // sound and voice (made on this computer; only voices installed locally are used)
+  let audio;
+  function beep(f, ms = 120) {
+    if (!$("sound").checked) return;
+    if (!audio) return;
+    const o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = f; o.connect(g).connect(audio.destination);
+    g.gain.setValueAtTime(.2, audio.currentTime); g.gain.exponentialRampToValueAtTime(.001, audio.currentTime + ms / 1000);
+    o.start(); o.stop(audio.currentTime + ms / 1000);
+  }
+  function wakeSound() {   // phones only allow sound that was first started by a tap
+    if (!$("sound").checked) return;
+    const A = window.AudioContext || window.webkitAudioContext;
+    if (A) { audio ||= new A(); audio.resume?.(); }
+    if (window.speechSynthesis && !wakeSound.done) { wakeSound.done = true; speechSynthesis.speak(new SpeechSynthesisUtterance(" ")); }
+  }
+  async function keepAwake() { try { lock = await navigator.wakeLock?.request("screen"); } catch {} }
+  document.addEventListener("click", wakeSound);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && game && phase !== "result") keepAwake(); });
+  function say(t) {
+    if (!$("sound").checked || !window.speechSynthesis) return;
+    const v = speechSynthesis.getVoices().filter(v => v.localService && v.lang.startsWith("en"))[0];
+    if (!v) return;
+    const u = new SpeechSynthesisUtterance(t); u.voice = v; u.rate = 1.1; speechSynthesis.speak(u);
+  }
+  const addFeed = t => { feed.unshift(t); feed.length = Math.min(feed.length, 8); };
+
+  function snapshot() {
+    const m = MODES[modeId];
+    if (!game) return { phase: "lobby", mode: m.name, how: m.how, teams: !!m.teams, players: blasters.map(b => ({ name: b.name, team: b.team })) };
+    const left = Math.max(0, game.secs - Math.floor((Date.now() - startAt) / 1000));
+    return { phase, mode: m.name, teams: !!m.teams, frenzy: game.frenzy, left: phase === "live" ? left : 99,
+      clock: phase === "setup" ? "Setting up" : phase === "countdown" ? String(count) : phase === "live" ? clock(left) : "Counting up",
+      teamScores: m.teams ? game.teamScores() : null, feed, result, awards: phase === "result" ? awards() : null,
+      players: game.ranked().map(p => ({ ...p, targetName: p.target && game.byId(p.target).name, lives: p.livesLeft === NO_LIMIT ? null : p.livesLeft })) };
+  }
+  function draw() { const s = snapshot(); drawStage(s); channel.postMessage({ stage: s }); }
+  channel.onmessage = e => { if (e.data.hello) draw(); };
+
+  function awards() {
+    const P = game.players, best = f => [...P].sort((a, b) => f(b) - f(a))[0], out = [];
+    const k = best(p => p.kills); if (k.kills) out.push(["Most tags", k.name, `${k.kills} tags`]);
+    const acc = P.filter(p => p.shots >= 5 && p.hits).sort((a, b) => b.hits / b.shots - a.hits / a.shots)[0];
+    if (acc) out.push(["Sharpshooter", acc.name, `${Math.min(100, Math.round(100 * acc.hits / acc.shots))}% aim`]);
+    const d = best(p => -p.deaths); out.push(["Hardest to tag", d.name, `${d.deaths} downs`]);
+    const h = best(p => p.heals); if (h.heals) out.push(["Medic", h.name, `${h.heals} heals`]);
+    return out;
+  }
+
+  // ---------- blasters ----------
+  const on = {
+    report(b, d) {
+      const p = inGame(b);
+      if (!p || (phase !== "live" && phase !== "ending")) return;
+      const c = d[0];
+      if (phase === "live") {
+        if (c === 0x30) { b.saw(d[2], "h"); b.last = d[2]; game.hit(b.id, d[2], d[4], d[1]); }
+        else if (c === 0x3E) { if (b.last) b.saw(b.last, "e"); game.kill(b.id, d.length > 2 && p.startLives !== NO_LIMIT ? d[2] : null, b.last); b.last = null; beep(300, 250); }
+        else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; }
+      }
+      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") p.shots++; }
+      else if (c === 0x31) p.ammo = d[1];
+    },
+    async link(b, up) {
+      const p = inGame(b);
+      if (p) p.up = up;
+      if (p && phase === "live") { addFeed(up ? `${b.name} is back in range` : `${b.name} is out of range (the blaster keeps counting)`); if (up) { await catchUp(b); if (phase === "live" && p.hw !== 2) b.setTeam(p.hw); } }
+      lobby();
+    },
+  };
+  async function catchUp(b) {
+    const g = game, p = inGame(b);
+    const r = await b.missed(others(b));
+    if (game !== g || !p) return;
+    for (const m of r.list) {
+      for (let i = 0; i < m.h; i++) g.hit(b.id, m.pid, null, null, true);
+      for (let i = 0; i < m.e; i++) g.kill(b.id, null, m.pid, true);
+    }
+    if (r.shots != null) p.shots = Math.max(p.shots, r.shots);
+    if (r.state && phase === "live") { p.hp = r.state.hp; p.ammo = r.state.ammo; p.down = r.state.hp === 0; }
+  }
+  function join(b) {
+    const saved = store.get("b:" + b.id, {});
+    b.name = saved.name || (b.bot ? `Bot ${blasters.filter(x => x.bot).length + 1}` : `Player ${blasters.length + 1}`);
+    b.team = saved.team ?? blasters.length % 2;
+    b.volume = store.get("volume", 31);
+    blasters.push(b); lobby();
+  }
+  async function addReal(showAll) {
+    let dev;
+    try { dev = await chooseBlaster(showAll); } catch (e) { if (e.name !== "NotFoundError") note(e.message); return; }
+    const old = blasters.find(b => b.id === dev.id);
+    if (old) { old.want = true; if (!old.up) old.reconnect(); return; }
+    const b = new Blaster(dev, on); join(b);
+    try { await b.connect(); note(""); } catch (e) { note(`${b.name}: ${e.message}. Still trying. Check it was switched on with the trigger held.`); b.reconnect(); }
+    lobby();
+  }
+  async function addBot() { const b = new Bot(on); join(b); await b.connect(); lobby(); }
+  const note = t => { $("note").textContent = t; $("note").hidden = !t; };
+
+  setInterval(() => {   // bots pick someone worth shooting
+    const all = blasters.filter(b => b.bot && b.playing && b.up);
+    for (const b of all) {
+      if (Math.random() > .45) continue;
+      const foes = all.filter(x => x !== b && (b.s.team === 2 || b.s.team !== x.s.team));
+      b.shoot(foes[Math.floor(Math.random() * foes.length)]);
+    }
+  }, 500);
+
+  // ---------- lobby ----------
+  function lobby() {
+    const m = MODES[modeId], s = settings(), ready = blasters.filter(b => b.up);
+    document.body.dataset.phase = phase;
+    if (!$("players").contains(document.activeElement) || document.activeElement.tagName !== "INPUT")
+      $("players").innerHTML = blasters.map((b, i) => `<li class="${m.teams ? "t" + b.team : "solo"}">
+        <input data-name="${i}" value="${esc(b.name)}" maxlength="16" aria-label="Player name">
+        ${m.teams ? `<select data-team="${i}" aria-label="Team">${TEAMS.map((t, n) => `<option value="${n}" ${n === b.team ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
+        <small>${b.bot ? "Practice bot" : b.typeName} · ${b.up ? "Connected" : "Connecting…"}${b.battery != null && !b.bot ? ` · Battery ${b.battery}%` : ""}</small>
+        <button class="quiet" data-drop="${i}">Remove</button></li>`).join("") || `<li class="empty">No blasters yet. Add yours, or add a few bots to try it out.</li>`;
+    $("shuffle").hidden = !m.teams || blasters.length < 2;
+    $("modes").innerHTML = Object.entries(MODES).map(([id, x]) => `<button data-mode="${id}" aria-pressed="${id === modeId}"><b>${x.name}</b><span>${x.tag}</span><small>${x.min}+ players</small></button>`).join("");
+    $("how").textContent = m.how + (m.live ? " Roles change mid-game, so everyone should stay within Bluetooth range." : "");
+    const f = (k, l, min, max) => `<label>${l}<input type="number" data-set="${k}" value="${s[k]}" min="${min}" max="${max}"></label>`;
+    if (!$("settings").contains(document.activeElement))
+      $("settings").innerHTML = f("mins", "Minutes", 1, 60) + (m.lives ? f("lives", "Lives", 1, 20) : "") + (m.target ? f("target", "Tags to win", 1, 50) : "") + (m.bombs ? f("bombs", "Bomb lives", 1, 10) : "") + f("cooldown", "Respawn beeps", 1, 60) + f("count", "Countdown (sec)", 0, 60);
+    const sides = new Set(ready.map(b => b.team)).size;
+    const why = ready.length < m.min ? `Needs ${m.min} connected players (${ready.length} now)` : m.teams && sides < 2 ? "Put players on at least two teams" : "";
+    $("start").disabled = !!why; $("start").textContent = why || `Start ${m.name}`;
+    $("late").innerHTML = phase === "ending" ? blasters.filter(b => inGame(b) && !b.up).map(b => `<p>Bring ${esc(b.name)}'s blaster back in range to count its last hits.</p>`).join("") : "";
+    $("skip").hidden = !$("late").innerHTML;
+    $("rejoin").innerHTML = phase === "live" ? blasters.filter(b => inGame(b) && !b.bot).map(b => `<button class="quiet" data-rejoin="${blasters.indexOf(b)}">Restart ${esc(b.name)}</button>`).join("") : "";
+    hall();
+    if (phase === "lobby") draw();
+  }
+  function hall() {
+    const h = Object.entries(store.get("hall", {})).sort((a, b) => b[1].wins - a[1].wins || b[1].tags - a[1].tags).slice(0, 10);
+    $("hall").innerHTML = h.length ? `<table><tr><th>Player</th><th>Wins</th><th>Games</th><th>Tags</th></tr>${h.map(([n, x]) => `<tr><td>${esc(n)}</td><td>${x.wins}</td><td>${x.games}</td><td>${x.tags}</td></tr>`).join("")}</table>` : "<p>Finish a game to start the leaderboard. Bots aren't counted.</p>";
+  }
+
+  // ---------- running a game ----------
+  function arm(b, p, secs) {
+    // 10 spare seconds: this page ends the game, and the blaster stops itself soon after if it is out of range
+    return b.setup({ pid: p.pid, team: p.hw, lives: p.startLives === NO_LIMIT ? NO_LIMIT : p.livesLeft, secs: secs + 10, cooldown: settings().cooldown, others: others(b) });
+  }
+  async function start() {
+    const list = blasters.filter(b => b.up), my = ++run;
+    feed = []; result = null; skip = false; phase = "setup";
+    game = new Game(modeId, list, settings(), {
+      team: (p, hw) => { if (phase === "live") blasterOf(p)?.setTeam(hw); },
+      stop: p => { if (phase === "live") blasterOf(p)?.stop(); }, say, feed: addFeed });
+    for (const b of list) { const p = inGame(b); p.maxHP = p.hp = b.maxHP; p.ammo = b.maxAmmo; b.last = null; }
+    lobby(); draw();
+    await keepAwake();
+    await Promise.all(list.map(b => arm(b, inGame(b), game.secs)));
+    if (run !== my) return;
+    phase = "countdown";
+    for (count = settings().count; count > 0; count--) { draw(); beep(count <= 3 ? 1000 : 700); await sleep(1000); if (run !== my) return; }
+    phase = "live"; startAt = Date.now(); beep(1400, 400); addFeed("Go!");
+    list.forEach(b => b.start());
+    lobby(); loop(my);
+  }
+  async function loop(my) {
+    while (run === my && phase === "live") {
+      game.tick((Date.now() - startAt) / 1000);
+      const left = game.secs - game.elapsed;
+      if (left <= 10 && left > 0 && left !== lastBeep) { lastBeep = left; beep(900, 80); }
+      if (game.over) return end(my);
+      draw(); await sleep(200);
+    }
+  }
+  async function end(my) {
+    phase = "ending"; beep(500, 600); lobby(); draw();
+    const list = blasters.filter(inGame), done = new Set();
+    while (done.size < list.length && !skip && run === my) {
+      await Promise.all(list.filter(b => b.up && !done.has(b)).map(async b => { await b.stop(); await catchUp(b); if (b.up) done.add(b); }));
+      if (done.size < list.length) { lobby(); await sleep(400); }
+    }
+    if (run !== my) return;
+    result = game.result(); phase = "result"; say(result.title);
+    const hall = store.get("hall", {});
+    for (const p of game.players) {
+      if (blasterOf(p)?.bot) continue;
+      const h = hall[p.name] ||= { wins: 0, games: 0, tags: 0 };
+      h.games++; h.tags += p.kills; if (result.ids.includes(p.id)) h.wins++;
+    }
+    store.set("hall", hall); lock?.release?.();
+    lobby(); draw();
+  }
+  function toLobby() { run++; blasters.forEach(b => b.stop()); game = null; phase = "lobby"; window.speechSynthesis?.cancel(); lock?.release?.(); lobby(); }
+
+  // ---------- controls ----------
+  $("add").onclick = () => addReal(false); $("all").onclick = () => addReal(true); $("bot").onclick = addBot; $("start").onclick = start;
+  $("end").onclick = () => { if (phase === "live") game.finish("Ended by host"); else toLobby(); };
+  $("skip").onclick = () => { skip = true; };
+  $("again").onclick = () => { toLobby(); start(); };
+  $("back").onclick = toLobby;
+  $("tvbtn").onclick = () => TOUCH ? document.body.classList.add("tv", "solo-tv") : open("?tv", "nerf-tv", "width=1280,height=720");
+  if (TOUCH) $("tvbtn").textContent = "Big scoreboard";
+  $("stage").addEventListener("click", () => document.body.classList.remove("tv", "solo-tv"));
+  $("shuffle").onclick = () => {
+    const n = Math.max(2, new Set(blasters.map(b => b.team)).size), mixed = blasters.map(b => [Math.random(), b]).sort((a, b) => a[0] - b[0]);
+    mixed.forEach(([, b], i) => { b.team = i % n; keep(b); }); lobby();
+  };
+  const keep = b => { if (!b.bot) store.set("b:" + b.id, { name: b.name, team: b.team }); };
+  document.addEventListener("click", async e => {
+    const t = e.target.closest("[data-mode],[data-drop],[data-rejoin]"); if (!t) return;
+    if (t.dataset.mode) { modeId = t.dataset.mode; store.set("mode", modeId); }
+    else if (t.dataset.drop) blasters.splice(+t.dataset.drop, 1)[0].close();
+    else if (phase === "live") {   // blaster was switched off and on again mid-game
+      const b = blasters[+t.dataset.rejoin], p = inGame(b);
+      if (!b.up || p.out) return;
+      await arm(b, p, game.secs - game.elapsed); if (phase !== "live") return;
+      await b.start(); p.hp = b.maxHP; p.down = false; addFeed(`${b.name} is back in the game`);
+    }
+    lobby();
+  });
+  document.addEventListener("change", e => {
+    const d = e.target.dataset, v = e.target.value;
+    if (d.name) { const b = blasters[+d.name]; b.name = v.trim() || b.name; keep(b); }
+    else if (d.team) { const b = blasters[+d.team]; b.team = +v; keep(b); }
+    else if (d.set) { const x = e.target; store.set("set:" + modeId, { ...store.get("set:" + modeId, {}), [d.set]: Math.min(+x.max, Math.max(+x.min, Math.round(+v) || 0)) }); x.blur(); }
+    else return;
+    e.target.blur(); lobby();
+  });
+  $("volume").value = store.get("volume", 31);
+  $("volume").onchange = e => { store.set("volume", +e.target.value); blasters.forEach(b => b.setVolume(+e.target.value)); };
+  $("sound").checked = store.get("sound", true);
+  $("sound").onchange = e => store.set("sound", e.target.checked);
+  window.addEventListener("beforeunload", e => { if (phase === "live") e.preventDefault(); });
+  if (!hasBluetooth()) { $("add").disabled = $("all").disabled = true; note(APPLE
+    ? "Safari and Chrome on iPhone can't reach the blasters. Get the free app Bluefy from the App Store, then open this same address in it. Bots work here."
+    : "This browser can't talk to the blasters. Open this page in Chrome or Edge on Windows or Android. Bots still work here."); }
+  lobby();
+}

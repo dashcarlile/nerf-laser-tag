@@ -1,5 +1,5 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=2";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=2";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -111,6 +111,7 @@ function host() {
   // ---------- blasters ----------
   const on = {
     report(b, d) {
+      if (d[0] === 0x49 && phase === "lobby") note(`${b.name}'s trigger works. Blasters only fire once a game starts, so try Test Fire.`);
       const p = inGame(b);
       if (!p || (phase !== "live" && phase !== "ending")) return;
       const c = d[0];
@@ -119,7 +120,7 @@ function host() {
         else if (c === 0x3E) { if (b.last) b.saw(b.last, "e"); game.kill(b.id, d.length > 2 && p.startLives !== NO_LIMIT ? d[2] : null, b.last); b.last = null; beep(300, 250); }
         else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; }
       }
-      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") p.shots++; }
+      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { p.shots++; if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
       else if (c === 0x31) p.ammo = d[1];
     },
     async link(b, up) {
@@ -179,7 +180,7 @@ function host() {
         <small>${b.bot ? "Practice bot" : b.typeName} · ${b.up ? "Connected" : "Connecting…"}${b.battery != null && !b.bot ? ` · Battery ${b.battery}%` : ""}</small>
         <button class="quiet" data-drop="${i}">Remove</button></li>`).join("") || `<li class="empty">No blasters yet. Add yours, or add a few bots to try it out.</li>`;
     $("shuffle").hidden = !m.teams || blasters.length < 2;
-    $("modes").innerHTML = Object.entries(MODES).map(([id, x]) => `<button data-mode="${id}" aria-pressed="${id === modeId}"><b>${x.name}</b><span>${x.tag}</span><small>${x.min}+ players</small></button>`).join("");
+    $("modes").innerHTML = Object.entries(MODES).map(([id, x]) => `<button data-mode="${id}" aria-pressed="${id === modeId}"><b>${x.name}</b><span>${x.tag}</span><small>${x.min}+ player${x.min > 1 ? "s" : ""}</small></button>`).join("");
     $("how").textContent = m.how + (m.live ? " Roles change mid-game, so everyone should stay within Bluetooth range." : "");
     const f = (k, l, min, max) => `<label>${l}<input type="number" data-set="${k}" value="${s[k]}" min="${min}" max="${max}"></label>`;
     if (!$("settings").contains(document.activeElement))
@@ -240,7 +241,7 @@ function host() {
     result = game.result(); phase = "result"; say(result.title);
     const hall = store.get("hall", {});
     for (const p of game.players) {
-      if (blasterOf(p)?.bot) continue;
+      if (game.mode.test || blasterOf(p)?.bot) continue;
       const h = hall[p.name] ||= { wins: 0, games: 0, tags: 0 };
       h.games++; h.tags += p.kills; if (result.ids.includes(p.id)) h.wins++;
     }

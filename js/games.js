@@ -28,6 +28,9 @@ const classic = {
 };
 
 export const MODES = {
+  test: { name: "Test Fire", tag: "Check a blaster on your own", min: 1, mins: 5, test: true,
+    how: "No scoring. Pull the trigger and each shot shows up on the scoreboard. With two blasters you can check hits too.",
+    winner: g => ({ title: "Test finished", ids: g.players.map(p => p.id) }) },
   ffa: { name: "Free-for-All", tag: "Everyone for themselves", min: 2, mins: 5, frenzy: 30, ...classic,
     how: "Tag +25, hit +1, getting tagged −5. Points double in the last 30 seconds." },
   team: { name: "Team Battle", tag: "2 to 4 teams, highest total wins", min: 2, mins: 5, teams: true, frenzy: 30, ...classic,

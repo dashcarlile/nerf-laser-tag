@@ -73,7 +73,7 @@ export class Blaster {
   }
   async info() {
     const a = await this.ask([0x35]);
-    if (a?.length >= 13) { this.type = a[6]; this.maxHP = a[7]; this.maxAmmo = a[2]; }
+    if (a?.length >= 13) { this.type = a[6]; this.maxHP = a[7]; this.maxAmmo = a[2]; this.pack = a[1]; }
     const b = await this.ask([0x51]);
     if (b) { const [lo, hi] = BATTERY[this.type] ?? BATTERY[0]; this.battery = Math.round(100 * Math.min(1, Math.max(0, (((b[1] << 8) | b[2]) - lo) / (hi - lo)))); }
   }
@@ -130,6 +130,9 @@ export class Bot extends Blaster {
       case 0x4A: s.cool = b[2]; s.left = b[3]; return;
       case 0x41: Object.assign(s, { on: true, hp: 10, ammo: 10, deaths: 0, shots: 0, run: s.run + 1 }); return;
       case 0x42: s.on = false; return;
+      case 0x39: s.hp = b[1]; return;
+      case 0x3B: s.ammo = b[1]; return;
+      case 0x5A: if (this.playing) this.struck({ pid: b[1], team: b[2] }); return;
       case 0x40: return this.emit([0x40, s.deaths, s.ammo, s.hp, 10, s.left, 0, 0, 0, 0, 0, 0]);
       case 0x47: return this.emit([0x47, s.shots >> 8, s.shots & 255]);
       case 0x54: { const c = s.by[b[1]] || { h: 0, e: 0 }; return this.emit([0x54, c.h >> 8, c.h & 255, c.e, b[1]]); }

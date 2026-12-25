@@ -1,5 +1,6 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=4";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=4";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=5";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=5";
+import { makeLab } from "./lab.js?v=5";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -75,9 +76,25 @@ function host() {
     if (A) { audio ||= new A(); audio.resume?.(); }
     if (window.speechSynthesis && !wakeSound.done) { wakeSound.done = true; speechSynthesis.speak(new SpeechSynthesisUtterance(" ")); }
   }
+  function gun(kind) {   // shots played by the phone instead of the blaster
+    if (!audio || !$("sound").checked) return;
+    const t = audio.currentTime, g = audio.createGain(), len = { ray: .3, shotgun: .5, quack: .25 }[kind];
+    g.connect(audio.destination); g.gain.setValueAtTime(.35, t); g.gain.exponentialRampToValueAtTime(.001, t + len);
+    let o;
+    if (kind === "shotgun") {
+      const buf = audio.createBuffer(1, audio.sampleRate * len, audio.sampleRate), d = buf.getChannelData(0), f = audio.createBiquadFilter();
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      o = audio.createBufferSource(); o.buffer = buf; f.type = "lowpass"; f.frequency.value = 1100; o.connect(f).connect(g);
+    } else {
+      o = audio.createOscillator(); o.type = "sawtooth"; o.connect(g);
+      const [a, b] = kind === "ray" ? [1800, 120] : [420, 230];
+      o.frequency.setValueAtTime(a, t); o.frequency.exponentialRampToValueAtTime(b, t + len);
+    }
+    o.start(t); o.stop(t + len);
+  }
   async function keepAwake() { try { lock = await navigator.wakeLock?.request("screen"); } catch {} }
   document.addEventListener("click", wakeSound);
-  document.addEventListener("visibilitychange", () => { if (!document.hidden && game && phase !== "result") keepAwake(); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && (game || phase === "lab") && phase !== "result") keepAwake(); });
   function say(t) {
     if (!$("sound").checked || !window.speechSynthesis) return;
     const v = speechSynthesis.getVoices().filter(v => v.localService && v.lang.startsWith("en"))[0];
@@ -116,6 +133,7 @@ function host() {
   // ---------- blasters ----------
   const on = {
     report(b, d) {
+      if (phase === "lab") return lab.heard(b, d);
       if (d[0] === 0x49 && phase === "lobby") note(`${b.name}'s trigger works. Blasters only fire once a game starts, so try Test Fire.`);
       const p = inGame(b);
       if (!p || (phase !== "live" && phase !== "ending")) return;
@@ -129,6 +147,7 @@ function host() {
       else if (c === 0x31) p.ammo = d[1];
     },
     async link(b, up) {
+      if (phase === "lab") lab.linked();
       const p = inGame(b);
       if (p) p.up = up;
       if (p && phase === "live") { addFeed(up ? `${b.name} is back in range` : `${b.name} is out of range (the blaster keeps counting)`); if (up) { await catchUp(b); if (phase === "live" && p.hw !== 2) b.setTeam(p.hw); } }
@@ -168,6 +187,7 @@ function host() {
   setInterval(() => {   // bots pick someone worth shooting
     const all = blasters.filter(b => b.bot && b.playing && b.up);
     for (const b of all) {
+      if (phase === "lab" && b !== lab.shooter) continue;
       if (Math.random() > .45 || (game?.mode.shot && !/^(FIRE|DRAW)!$/.test(game.banner))) continue;
       const foes = all.filter(x => x !== b && (b.s.team === 2 || b.s.team !== x.s.team));
       b.shoot(foes[Math.floor(Math.random() * foes.length)]);
@@ -260,6 +280,9 @@ function host() {
     lobby(); draw();
   }
   function toLobby() { run++; blasters.forEach(b => b.stop()); game = null; phase = "lobby"; window.speechSynthesis?.cancel(); lock?.release?.(); lobby(); }
+
+  const lab = makeLab({ blasters, store, esc, beep, gun, say, leave: toLobby });
+  $("labbtn").onclick = () => { phase = "lab"; keepAwake(); lobby(); lab.open(); scrollTo(0, 0); };
 
   // ---------- controls ----------
   $("add").onclick = () => addReal(false); $("all").onclick = () => addReal(true); $("bot").onclick = addBot; $("start").onclick = start;

@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings } from "./powers.js?v=7";
+import { POWERS, Power, settings } from "./powers.js?v=8";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -109,7 +109,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   }
   const report = () => Object.entries(found).map(([k, v]) => `${k}: ${v}`).join("\n") || "Nothing yet. Try a button above.";
   const drawLog = () => { const l = $("#lablog"); if (l) l.innerHTML = log.map(x => `<li>${esc(x)}</li>`).join("") || "<li>Pull a trigger to check the connection.</li>"; };
-  function drawAsk() { const a = $("#ask"); if (!a) return; a.hidden = !pending; if (pending) a.innerHTML = `<p><b>${esc(pending)}</b>: what did you see or hear?</p><div class="row"><input id="saw" maxlength="80" value="${esc(draft)}" aria-label="What you saw or heard"><button data-do="yes">Save</button><button class="quiet" data-do="no">Nothing</button></div>`; }
+  function drawAsk() { const a = $("#ask"); if (!a) return; a.hidden = !pending; if (pending) a.innerHTML = `<div class="row"><p style="flex:1"><b>${esc(pending)}</b>: what did you see or hear?</p><button class="quiet askx" data-do="skip" aria-label="Close without answering">✕</button></div><div class="row"><input id="saw" maxlength="80" value="${esc(draft)}" aria-label="What you saw or heard"><button data-do="yes">Save</button><button class="quiet" data-do="no">Nothing</button></div>`; }
   const tell = t => { log.unshift(t); log.length = Math.min(log.length, 6); drawLog(); };
 
   // ---------- blasters ----------
@@ -226,6 +226,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
     if (d === "shut") return shut();
     if (d === "fire") return setFiring(!firing);
     if (d === "beam" || d === "duck") { t.disabled = true; return open(d); }
+    if (d === "skip") { pending = null; draft = ""; }
     if (d === "yes" || d === "no") { found[pending] = d === "yes" ? $("#saw").value.trim() || "yes" : "nothing"; pending = null; draft = ""; save(); }
     if (d === "clear") { for (const k in found) delete found[k]; save(); }
     if (d === "copy") { const o = $("#labout"); o.select(); try { await navigator.clipboard.writeText(o.value); } catch { document.execCommand("copy"); } t.textContent = "Copied"; return; }

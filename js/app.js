@@ -1,6 +1,6 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=7";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=7";
-import { makeLab } from "./lab.js?v=7";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=8";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=8";
+import { makeLab } from "./lab.js?v=8";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));

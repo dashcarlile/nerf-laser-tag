@@ -1,4 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
+import { POWERS, Power, settings } from "./powers.js?v=6";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -63,6 +64,7 @@ const ART = {
 export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
   let hand = 0, firing = false, busy = false, log = [], pending = null, sound = 0, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
+  let power = null, powTimer = 0, restart = false;
   const found = store.get("lab", {});
   const me = () => blasters[hand];
   const save = () => store.set("lab", found);
@@ -87,6 +89,10 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
       <div class="row"><label>Sound <select data-pick="noise">${[["", "Blaster's own"], ["ray", "Ray gun"], ["shotgun", "Shotgun"], ["quack", "Quack"]].map(([v, n]) => `<option value="${v}" ${v === noise ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       <h2>Special moves</h2><p class="help">These turn shooting on first. "Fake hit" is how a TV villain could shoot you.</p>
       <div class="row">${btn("fake", "Fake hit")}${btn("power", "Power shot")}${btn("healon", "Healing on")}${btn("healoff", "Healing off")}</div>
+      <h2>Power-ups</h2><p id="pow" class="callout" role="status">${power ? esc(power.text(Date.now())) : ""}</p>
+      <p class="help">Turns shooting on, gives the blaster in your hand new settings, then puts its own back. Switching the blaster off should clear them too. If one does nothing, change "Apply" and try again.</p>
+      <div class="row"><label>Seconds <input type="number" data-pick="secs" min="10" max="20" value="${store.get("labsecs", 15)}"></label><label>Apply <select data-pick="restart"><option value="">In the middle of play</option><option value="1" ${restart ? "selected" : ""}>With a quick restart</option></select></label></div>
+      <div id="powers">${Object.entries(POWERS).map(([k, p]) => `<div><button data-pow="${k}" ${b?.up && b.attr && !power && !busy ? "" : "disabled"}>${p.name}</button><p class="help">${p.help}</p></div>`).join("")}</div>
       <h2>How wide is the beam?</h2><p class="help">Prop another blaster up with its dome facing you. You shoot ${PER_STEP} times at the dome, then ${PER_STEP} times at each spot farther to the left.</p>
       <div class="row"><label>Distance in feet <input type="number" data-pick="dist" min="3" max="60" value="${store.get("labdist", 10)}"></label><label>Blaster switch <select data-pick="mode">${["Indoor", "Outdoor"].map(x => `<option ${x === store.get("labmode", "Indoor") ? "selected" : ""}>${x}</option>`).join("")}</select></label>
       <button data-do="beam" ${blasters.filter(x => x.up).length < 2 ? "disabled" : ""}>${blasters.filter(x => x.up).length < 2 ? "Needs 2 connected blasters" : "Start beam test"}</button></div>
@@ -104,6 +110,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   // ---------- blasters ----------
   async function setFiring(on) {
     if (busy || on === firing) return;
+    if (!on) power?.finish();
     busy = true; render();
     await Promise.all(blasters.filter(b => b.up).map(async b => {
       if (!on) return b.stop();
@@ -119,13 +126,30 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
     b.send({ led: [0x50, i, 3], sound: [0x4E, sound, 1], pack: [0x43, i], fake: [0x5A, 99, 1, 2, 0, 0], power: [0x37], healon: [0x53], healoff: [0x5C] }[what]);
     if (what === "pack") tell("Pull the trigger to hear this pack");
   }
+  async function empower(kind) {
+    const b = me(), name = POWERS[kind].name;
+    if (!b?.attr || power) return;
+    pending = null;
+    await setFiring(true);
+    if (power || !firing) return;
+    if (restart) await b.stop();
+    power = new Power(kind, b, blasters, store.get("labsecs", 15), Date.now(), { say, send: (x, bytes) => {
+      x.send(bytes);
+      if (bytes[0] === 0x36 && x.boosted) x.ask([0x35]).then(a => { const ok = a && bytes.slice(1, 8).every((v, i) => a[i + 1] === v); found[`${name} settings`] = ok ? "accepted" : a ? "refused" : "no answer"; tell(`${x.name}: new settings ${found[`${name} settings`]}`); save(); });
+      if (bytes[0] === 0x36 && restart) x.stop().then(() => x.start());
+    }, end: text => { clearInterval(powTimer); power = null; found[name] = text; pending = `${name} (felt different)`; save(); beep(400, 300); render(); } });
+    if (restart && !b.boosted) await b.start();
+    powTimer = setInterval(() => { power?.tick(Date.now()); const p = $("#pow"); if (p && power) p.textContent = power.text(Date.now()); }, 100);
+    render();
+  }
   function heard(b, d) {
     const c = d[0], t = Date.now();
+    power?.heard(b, d, t);
     if (NAMES[c]) tell(`${b.name}: ${NAMES[c](d)}`);
     if (c === 0x30 && d[2] === 99) { found["Fake hit"] = "yes"; pending = null; save(); render(); }
     const lane = targets.indexOf(b);
     if (c === 0x32 && firing) {
-      if (d[2] <= 3) b.send([0x3B, b.maxAmmo]);
+      if (d[2] <= 3 && !power) b.send([0x3B, b.maxAmmo]);
       if (noise && b === me()) gun(noise);
       if (b === me()) { shots.shot(b.pid, t); if (duck && !targets.length && duck.hit(0, t)) struck(); }
     }
@@ -185,7 +209,8 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   }
 
   document.addEventListener("click", async e => {
-    const t = e.target.closest("[data-try],[data-do]"); if (!t || !(el.contains(t) || scr.contains(t))) return;
+    const t = e.target.closest("[data-try],[data-do],[data-pow]"); if (!t || !(el.contains(t) || scr.contains(t))) return;
+    if (t.dataset.pow) return empower(t.dataset.pow);
     if (t.dataset.try) return attempt(t.dataset.try, t.textContent.replace(/ [✓✕]$/, ""));
     const d = t.dataset.do;
     if (d === "leave") { await setFiring(false); setNoise(""); el.innerHTML = ""; return leave(); }
@@ -205,7 +230,9 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
     if (k === "noise") { setNoise(v); if (v) gun(v); }
     if (k === "lanes") wantLanes = +v;
     if (k === "dist") store.set("labdist", Math.min(60, Math.max(3, +v || 10)));
+    if (k === "secs") store.set("labsecs", Math.min(20, Math.max(10, +v || 15)));
+    if (k === "restart") restart = !!v;
     if (k === "mode") store.set("labmode", v);
   });
-  return { open() { firing = false; render(); }, heard, linked: () => { if (scr.hidden && !busy) render(); }, get shooter() { return me(); } };
+  return { open() { firing = false; render(); }, heard, linked: b => { if (b.up && b.boosted && power?.b !== b) { b.boosted = false; b.send(settings(b.attr)); } if (scr.hidden && !busy) render(); }, get shooter() { return me(); }, get holding() { return power?.stage === "charging"; } };
 }

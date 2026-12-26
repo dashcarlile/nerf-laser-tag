@@ -1,0 +1,62 @@
+// Power-ups being tried out in the Blaster Lab.
+// They change a blaster's settings with 0x36 only. 0x57, which would save them for good, is never sent.
+export const POWERS = {
+  machine: { name: "Machine gun", help: "Fastest firing, and the ammo keeps refilling until time runs out." },
+  charge: { name: "Charge blast", help: "Hold your fire for 3 seconds. The next shot does 10 damage, then you're empty with a 5 second reload." },
+  blast: { name: "Area blast", help: "For the time you set, anyone you hit also costs every other player health. Needs 3 blasters to see it work." },
+  sweep: { name: "Shotgun sweep", help: "Starts on your first shot: 3 seconds of fastest firing. Swing it across a group." },
+};
+const DAMAGE = 3, RELOAD = 4, RATE = 5;   // byte positions in the 0x36 message
+// attr is the blaster's own 13-byte answer to 0x35; the same layout is sent back with 0x36
+export function settings(attr, changes = {}) {
+  const out = [0x36, ...attr.slice(1, 13)];
+  for (const [i, v] of Object.entries(changes)) out[i] = v;
+  return out;
+}
+
+export class Power {   // cb: send(blaster, bytes), say(text), end(summary)
+  constructor(kind, b, all, secs, now, cb) {
+    Object.assign(this, { kind, b, all, cb, secs, stage: "on", until: now + secs * 1000, quiet: now, shots: 0, pulls: 0, hits: 0, tagged: new Set(), splashed: new Map(), times: [], over: false });
+    if (kind === "machine") this.change({ [RATE]: 4 });
+    if (kind === "sweep") { this.change({ [RATE]: 4 }); this.stage = "ready"; this.until = now + 20000; }
+    if (kind === "charge") { this.stage = "charging"; this.until = now + 30000; }
+    cb.say({ machine: "Machine gun!", charge: "Hold your fire to charge", blast: "Area blast!", sweep: "Sweep ready" }[kind]);
+  }
+  change(c) { this.b.boosted = Object.keys(c).length > 0; this.cb.send(this.b, settings(this.b.attr, c)); }
+  text(now) {
+    const s = Math.max(0, Math.ceil((this.until - now) / 1000));
+    if (this.stage === "charging") return `Charging… ${Math.max(0, Math.ceil((this.quiet + 3000 - now) / 1000))}`;
+    return { ready: "Sweep ready. Fire to start", charged: "CHARGED! Take your shot", empty: "Empty. Reload now" }[this.stage] ?? `${POWERS[this.kind].name}: ${s}`;
+  }
+  tick(now) {
+    if (this.over) return;
+    if (this.stage === "charging" && now - this.quiet >= 3000) {
+      this.stage = "charged"; this.until = now + 30000; this.change({ [DAMAGE]: 10, [RELOAD]: 10 }); this.cb.say("Charged!");
+    }
+    if (now >= this.until) this.finish();
+  }
+  heard(b, d, now) {
+    if (this.over) return;
+    const c = d[0], mine = b === this.b;
+    if (mine && c === 0x49) this.pulls++;
+    if (mine && c === 0x32) {
+      this.shots++; this.times.push(now); this.quiet = now;
+      if (this.stage === "ready") { this.stage = "on"; this.until = now + 3000; }
+      if (this.stage === "charged") { this.stage = "empty"; this.until = now + 15000; this.cb.send(b, [0x3B, 0]); }
+      else if (this.kind !== "charge" && d[2] <= 6) this.cb.send(b, [0x3B, b.maxAmmo]);
+    }
+    if (mine && this.stage === "empty" && c === 0x31 && d[1] > 0) return this.finish();
+    if (!mine && c === 0x30 && d[2] === this.b.pid) {
+      if (now < (this.splashed.get(b) ?? 0)) { this.splashed.delete(b); this.tagged.add(b); return; }   // our own area damage, so don't spread it again
+      this.hits++; this.tagged.add(b);
+      if (this.kind === "blast") for (const x of this.all) if (x !== b && x !== this.b && x.up) { this.splashed.set(x, now + 1500); this.cb.send(x, [0x5A, this.b.pid, 2, 2, 0, 0]); }
+    }
+  }
+  finish() {
+    if (this.over) return;
+    this.over = true;
+    if (this.b.boosted) this.change({});
+    const gaps = this.times.slice(1).map((t, i) => t - this.times[i]);
+    this.cb.end(`${this.shots} shots from ${this.pulls} trigger pulls, ${this.hits} hits, ${this.tagged.size} players hit${gaps.length ? `, fastest gap ${Math.min(...gaps)} ms` : ""}`);
+  }
+}

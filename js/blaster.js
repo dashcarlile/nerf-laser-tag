@@ -1,6 +1,6 @@
 // Talks to Nerf Laser Ops Pro blasters over Bluetooth LE.
 // Protocol and connection handling adapted from Laser-OPenS (MIT, https://github.com/okman-git/Laser-OPenS).
-// On purpose there are no 0x36 / 0x46 / 0x56 / 0x57 commands here: those can change a blaster's stored settings.
+// On purpose there are no 0x46 / 0x56 / 0x57 commands: those can change a blaster's stored settings. Temporary changes (0x36) are only made in powers.js.
 const SVC = "073e1435-85d1-455c-97cd-0b8262f20eac";
 const NOTIFY = "073e1382-85d1-455c-97cd-0b8262f20eac";
 const WRITE = "073e1383-85d1-455c-97cd-0b8262f20eac";
@@ -73,7 +73,7 @@ export class Blaster {
   }
   async info() {
     const a = await this.ask([0x35]);
-    if (a?.length >= 13) { this.type = a[6]; this.maxHP = a[7]; this.maxAmmo = a[2]; this.pack = a[1]; }
+    if (a?.length >= 13) { this.type = a[6]; this.maxHP = a[7]; this.maxAmmo = a[2]; this.pack = a[1]; this.attr = [...a]; }
     const b = await this.ask([0x51]);
     if (b) { const [lo, hi] = BATTERY[this.type] ?? BATTERY[0]; this.battery = Math.round(100 * Math.min(1, Math.max(0, (((b[1] << 8) | b[2]) - lo) / (hi - lo)))); }
   }
@@ -116,14 +116,15 @@ export class Bot extends Blaster {
   constructor(on) {
     super(null, on);
     this.id = "bot" + ++bots; this.bot = true;
-    this.s = { hp: 10, ammo: 10, deaths: 0, left: 255, on: false, shots: 0, by: {}, team: 2, pid: 0, cool: 5, run: 0 };
+    this.s = { hp: 10, ammo: 10, deaths: 0, left: 255, on: false, shots: 0, by: {}, team: 2, pid: 0, cool: 5, run: 0, set: [0, 10, 2, 2, 1, 0, 10, 1, 0, 0, 0, 10] };
   }
   async open() { await sleep(150); this.up = true; }
   emit(a) { const now = Date.now(); this.at = Math.max(now + 15, (this.at || 0) + 3); setTimeout(() => this.up && this.receive(new Uint8Array(a)), this.at - now); }
   async write(b) {
     const s = this.s;
     switch (b[0]) {
-      case 0x35: return this.emit([0x35, 0, 10, 2, 2, 1, 0, 10, 1, 0, 0, 0, 10]);
+      case 0x35: return this.emit([0x35, ...s.set]);
+      case 0x36: s.set = [...b].slice(1); return;
       case 0x51: return this.emit([0x51, 3, 0x20]);
       case 0x49: s.pid = b[1]; s.team = b[2]; return;
       case 0x3D: s.team = b[1]; return;
@@ -132,7 +133,7 @@ export class Bot extends Blaster {
       case 0x42: s.on = false; return;
       case 0x39: s.hp = b[1]; return;
       case 0x3B: s.ammo = b[1]; return;
-      case 0x5A: if (this.playing) this.struck({ pid: b[1], team: b[2] }); return;
+      case 0x5A: if (this.playing) this.struck({ pid: b[1], team: b[2], set: [0, 0, b[3]] }); return;
       case 0x40: return this.emit([0x40, s.deaths, s.ammo, s.hp, 10, s.left, 0, 0, 0, 0, 0, 0]);
       case 0x47: return this.emit([0x47, s.shots >> 8, s.shots & 255]);
       case 0x54: { const c = s.by[b[1]] || { h: 0, e: 0 }; return this.emit([0x54, c.h >> 8, c.h & 255, c.e, b[1]]); }
@@ -143,13 +144,13 @@ export class Bot extends Blaster {
     const s = this.s;
     if (!this.playing) return;
     if (!s.ammo) { s.ammo = 10; this.emit([0x52]); this.emit([0x31, 10]); return; }
-    s.ammo--; s.shots++; this.emit([0x32, 2, s.ammo]);
+    s.ammo--; s.shots++; this.emit([0x49]); this.emit([0x32, s.set[2], s.ammo]);
     if (victim?.playing && Math.random() < 0.7) victim.struck(s);
   }
   struck(by) {
-    const s = this.s, c = s.by[by.pid] ||= { h: 0, e: 0 }, heal = s.team !== 2 && s.team === by.team;
-    c.h++; s.hp = heal ? Math.min(10, s.hp + 2) : Math.max(0, s.hp - 2);
-    this.emit([0x30, by.team, by.pid, 2, s.hp]);
+    const s = this.s, c = s.by[by.pid] ||= { h: 0, e: 0 }, heal = s.team !== 2 && s.team === by.team, dmg = by.set?.[2] ?? 2;
+    c.h++; s.hp = heal ? Math.min(10, s.hp + dmg) : Math.max(0, s.hp - dmg);
+    this.emit([0x30, by.team, by.pid, dmg, s.hp]);
     if (s.hp) return;
     c.e++; s.deaths++; if (s.left !== 255) s.left--;
     this.emit([0x3E, s.deaths, s.left]);

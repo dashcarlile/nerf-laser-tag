@@ -1,6 +1,6 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=5";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=5";
-import { makeLab } from "./lab.js?v=5";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=6";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=6";
+import { makeLab } from "./lab.js?v=6";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -147,7 +147,7 @@ function host() {
       else if (c === 0x31) p.ammo = d[1];
     },
     async link(b, up) {
-      if (phase === "lab") lab.linked();
+      if (phase === "lab") lab.linked(b);
       const p = inGame(b);
       if (p) p.up = up;
       if (p && phase === "live") { addFeed(up ? `${b.name} is back in range` : `${b.name} is out of range (the blaster keeps counting)`); if (up) { await catchUp(b); if (phase === "live" && p.hw !== 2) b.setTeam(p.hw); } }
@@ -187,7 +187,7 @@ function host() {
   setInterval(() => {   // bots pick someone worth shooting
     const all = blasters.filter(b => b.bot && b.playing && b.up);
     for (const b of all) {
-      if (phase === "lab" && b !== lab.shooter) continue;
+      if (phase === "lab" && (b !== lab.shooter || lab.holding)) continue;
       if (Math.random() > .45 || (game?.mode.shot && !/^(FIRE|DRAW)!$/.test(game.banner))) continue;
       const foes = all.filter(x => x !== b && (b.s.team === 2 || b.s.team !== x.s.team));
       b.shoot(foes[Math.floor(Math.random() * foes.length)]);

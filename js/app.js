@@ -1,7 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=15";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=15";
-import { makeLab } from "./lab.js?v=15";
-import { HANDICAPS, handicap, handicapHP } from "./powers.js?v=15";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=16";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=16";
+import { makeLab } from "./lab.js?v=16";
+import { HANDICAPS, handicap, handicapHP } from "./powers.js?v=16";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -286,7 +286,7 @@ function host() {
   }
   function toLobby() { run++; blasters.forEach(b => b.stop()); game = null; phase = "lobby"; window.speechSynthesis?.cancel(); lock?.release?.(); lobby(); }
 
-  const lab = makeLab({ blasters, store, esc, beep, gun, say, leave: toLobby });
+  const lab = makeLab({ blasters, store, esc, beep, gun, say, leave: toLobby, modes: Object.values(MODES).map(m => m.name) });
   $("labbtn").onclick = () => { phase = "lab"; keepAwake(); lobby(); lab.open(); scrollTo(0, 0); };
 
   // ---------- controls ----------

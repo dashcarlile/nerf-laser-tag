@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings } from "./powers.js?v=15";
+import { POWERS, Power, settings } from "./powers.js?v=16";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -62,11 +62,13 @@ const ART = {
   friend: `<svg viewBox="0 0 120 90" role="img" aria-label="Farmer, do not shoot"><path d="M28 90q2-32 32-32t32 32z" fill="#4aa8ff"/><circle cx="60" cy="40" r="19" fill="#f2c9a0"/><path d="M26 28h68l-8-7H76L72 5H48l-4 16H34z" fill="#c98a3a"/><circle cx="53" cy="40" r="2.5"/><circle cx="67" cy="40" r="2.5"/><path d="M52 49q8 6 16 0" fill="none" stroke="#15191d" stroke-width="2"/></svg>`,
 };
 
-export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
+export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [] }) {
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
   let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
   let power = null, powTimer = 0, restart = false;
   let flashCol = 0, flashN = 3, soundIdx = 0, flashing = false, wstep = -1;
+  let remote = false, pick = 0;   // "pick a game with the blaster": reload = next, trigger = choose
+  const PICKLIST = modes.length ? modes : ["Free-for-All", "Team Battle", "Tag", "Zombie Outbreak"];
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Guided test: one thing at a time. Tap the button, look at the blaster, say Worked or Nope.
   const STEPS = [
@@ -120,6 +122,8 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
       <div class="row"><label>Sound <select data-pick="noise">${[["", "Blaster's own"], ["ray", "Ray gun"], ["shotgun", "Shotgun"], ["quack", "Quack"]].map(([v, n]) => `<option value="${v}" ${v === noise ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       <h2>Second try</h2><p class="help">The fake hit did nothing before. The original app sent a "base mode" message first, so tap Base mode, then try Fake hit. (If the sound explorer above is silent, try Base mode first there too.)</p>
       <div class="row">${btn("base", "Base mode")}${btn("fake", "Fake hit")}</div>
+      <h2>Pick a game with the blaster</h2><p class="help">Set up a round without looking at the screen. Tap Start, then use the blaster in your hand: press the RELOAD button to move to the next game, pull the TRIGGER to choose it. The phone says each one out loud.</p>
+      <div class="row"><button data-do="remote" ${me()?.up ? "" : "disabled"}>${remote ? "Stop" : "Start picking"}</button>${remote ? `<span class="pill" id="rpick">${esc(PICKLIST[pick])}</span>` : ""}</div>
       <h2>Power-ups</h2><p id="pow" class="callout" role="status">${power ? esc(power.text(Date.now())) : ""}</p>
       <p class="help">Turns shooting on, gives the blaster in your hand new settings, then puts its own back. Switching the blaster off should clear them too. If one does nothing, change "Apply" and try again.</p>
       <div class="row"><label>Seconds <input type="number" data-pick="secs" min="10" max="20" value="${store.get("labsecs", 15)}"></label><label>Apply <select data-pick="restart"><option value="">In the middle of play</option><option value="1" ${restart ? "selected" : ""}>With a quick restart</option></select></label></div>
@@ -187,6 +191,10 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   function heard(b, d) {
     const c = d[0], t = Date.now();
     power?.heard(b, d, t);
+    if (remote && b === me()) {
+      if (c === 0x52) { pick = (pick + 1) % PICKLIST.length; const p = $("#rpick"); if (p) p.textContent = PICKLIST[pick]; say(PICKLIST[pick]); tell(`Reload → ${PICKLIST[pick]}`); }
+      if (c === 0x49) { say(`${PICKLIST[pick]} chosen`); beep(1200, 200); tell(`Trigger → chose ${PICKLIST[pick]}`); remote = false; render(); return; }
+    }
     if (NAMES[c]) tell(`${b.name}: ${NAMES[c](d)}`);
     if (c === 0x30 && d[2] === 99) { found["Fake hit"] = "yes"; pending = null; save(); render(); }
     const lane = targets.indexOf(b);
@@ -264,6 +272,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
     if (d === "wyes" || d === "wno") { found[`Test: ${STEPS[wstep].k}`] = d === "wyes" ? "worked" : "nope"; save(); wstep++; return render(); }
     if (d === "wskip") { wstep++; return render(); }
     if (d === "wback") { wstep = Math.max(0, wstep - 1); return render(); }
+    if (d === "remote") { remote = !remote; pick = 0; if (remote) say(`Reload to move, trigger to choose. ${PICKLIST[0]}`); return render(); }
     if (d === "flash") return flashColor();
     if (d === "sdn") { soundIdx = Math.max(0, soundIdx - 1); return render(); }
     if (d === "sup") { soundIdx = Math.min(255, soundIdx + 1); return render(); }

@@ -6,13 +6,23 @@ export const POWERS = {
   blast: { name: "Area blast", help: "For the time you set, anyone you hit also costs every other player health. Needs 3 blasters to see it work." },
   sweep: { name: "Shotgun sweep", help: "Starts on your first shot: 3 seconds of fastest firing. Swing it across a group." },
 };
-const DAMAGE = 3, RELOAD = 4, RATE = 5;   // byte positions in the 0x36 message
+export const DAMAGE = 3, RELOAD = 4, RATE = 5, MAXHP = 7, AMMO = 2;   // byte positions in the 0x36 message
 // attr is the blaster's own 13-byte answer to 0x35; the same layout is sent back with 0x36
 export function settings(attr, changes = {}) {
   const out = [0x36, ...attr.slice(1, 13)];
   for (const [i, v] of Object.entries(changes)) out[i] = v;
   return out;
 }
+
+// Per-player power handicap: give a younger/weaker player a stronger blaster so it's a fair fight.
+// More damage (their shots hurt more), more health (they survive longer), faster reload/fire.
+export const HANDICAPS = [
+  { name: "Normal" },
+  { name: "Strong", c: { [DAMAGE]: 4, [MAXHP]: 15, [RELOAD]: 1 } },
+  { name: "Super", c: { [DAMAGE]: 8, [MAXHP]: 25, [RELOAD]: 0, [RATE]: 4, [AMMO]: 20 } },
+];
+export const handicap = (attr, level) => settings(attr, HANDICAPS[level]?.c || {});   // always returns a 0x36, so level 0 resets to factory
+export const handicapHP = level => HANDICAPS[level]?.c?.[MAXHP] ?? null;
 
 export class Power {   // cb: send(blaster, bytes), say(text), end(summary)
   constructor(kind, b, all, secs, now, cb) {

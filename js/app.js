@@ -1,6 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=14";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=14";
-import { makeLab } from "./lab.js?v=14";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=15";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=15";
+import { makeLab } from "./lab.js?v=15";
+import { HANDICAPS, handicap, handicapHP } from "./powers.js?v=15";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -169,6 +170,7 @@ function host() {
     const saved = store.get("b:" + b.id, {});
     b.name = saved.name || (b.bot ? `Bot ${blasters.filter(x => x.bot).length + 1}` : `Player ${blasters.length + 1}`);
     b.team = saved.team ?? blasters.length % 2;
+    b.power = saved.power ?? 0;
     b.volume = store.get("volume", 31);
     blasters.push(b); lobby();
   }
@@ -202,6 +204,7 @@ function host() {
       $("players").innerHTML = blasters.map((b, i) => `<li class="${m.teams ? "t" + b.team : "solo"}">
         <input data-name="${i}" value="${esc(b.name)}" maxlength="16" aria-label="Player name">
         ${m.teams ? `<select data-team="${i}" aria-label="Team">${TEAMS.map((t, n) => `<option value="${n}" ${n === b.team ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
+        <select data-power="${i}" aria-label="Power" title="Give a younger or weaker player a stronger blaster">${HANDICAPS.map((h, n) => `<option value="${n}" ${n === (b.power || 0) ? "selected" : ""}>${h.name}</option>`).join("")}</select>
         <small>${b.bot ? "Practice bot" : b.typeName} · ${b.up ? "Connected" : "Connecting…"}${b.battery != null && !b.bot ? ` · Battery ${b.battery}%` : ""}</small>
         <button class="quiet" data-drop="${i}">Remove</button></li>`).join("") || `<li class="empty">No blasters yet. Add yours, or add a few bots to try it out.</li>`;
     $("shuffle").hidden = !(m.teams && blasters.length > 1) && !(m.max && blasters.length > m.max);
@@ -226,9 +229,10 @@ function host() {
   }
 
   // ---------- running a game ----------
-  function arm(b, p, secs) {
+  async function arm(b, p, secs) {
     // 10 spare seconds: this page ends the game, and the blaster stops itself soon after if it is out of range
-    return b.setup({ pid: p.pid, team: p.hw, lives: p.startLives === NO_LIMIT ? NO_LIMIT : p.livesLeft, secs: secs + 10, cooldown: settings().cooldown, others: others(b) });
+    await b.setup({ pid: p.pid, team: p.hw, lives: p.startLives === NO_LIMIT ? NO_LIMIT : p.livesLeft, secs: secs + 10, cooldown: settings().cooldown, others: others(b) });
+    if (b.attr) b.send(handicap(b.attr, b.power || 0));   // per-player power handicap: damage/maxHP/reload, re-applied each game (0x36, never saved to the blaster). HP itself is set just after start().
   }
   async function start() {
     const list = blasters.filter(b => b.up).slice(0, MODES[modeId].max), my = ++run;
@@ -236,7 +240,7 @@ function host() {
     game = new Game(modeId, list, settings(), {
       team: (p, hw) => { if (phase === "live") blasterOf(p)?.setTeam(hw); },
       stop: p => { if (phase === "live") blasterOf(p)?.stop(); }, say, feed: addFeed, signal: () => beep(1500, 350) });
-    for (const b of list) { const p = inGame(b); p.maxHP = p.hp = b.maxHP; p.ammo = b.maxAmmo; b.last = null; }
+    for (const b of list) { const p = inGame(b); p.maxHP = p.hp = (b.power && handicapHP(b.power)) || b.maxHP; p.ammo = b.maxAmmo; b.last = null; }
     lobby(); draw();
     await keepAwake();
     await Promise.all(list.map(b => arm(b, inGame(b), game.secs)));
@@ -245,6 +249,7 @@ function host() {
     for (count = settings().count; count > 0; count--) { draw(); beep(count <= 3 ? 1000 : 700); await sleep(1000); if (run !== my) return; }
     phase = "live"; startAt = Date.now(); beep(1400, 400); addFeed("Go!");
     list.forEach(b => b.start());
+    list.forEach(b => { const hp = b.power && handicapHP(b.power); if (hp) b.send([0x39, hp]); });   // set the boosted starting health after start, so the game-start reset doesn't wipe it
     lobby(); loop(my);
   }
   async function loop(my) {
@@ -298,7 +303,7 @@ function host() {
     const n = Math.max(2, new Set(blasters.map(b => b.team)).size), mixed = blasters.map(b => [Math.random(), b]).sort((a, b) => a[0] - b[0]);
     mixed.forEach(([, b], i) => { b.team = i % n; keep(b); }); lobby();
   };
-  const keep = b => { if (!b.bot) store.set("b:" + b.id, { name: b.name, team: b.team }); };
+  const keep = b => { if (!b.bot) store.set("b:" + b.id, { name: b.name, team: b.team, power: b.power || 0 }); };
   document.addEventListener("click", async e => {
     const t = e.target.closest("[data-mode],[data-drop],[data-rejoin]"); if (!t) return;
     if (t.dataset.mode) { modeId = t.dataset.mode; store.set("mode", modeId); }
@@ -315,6 +320,7 @@ function host() {
     const d = e.target.dataset, v = e.target.value;
     if (d.name) { const b = blasters[+d.name]; b.name = v.trim() || b.name; keep(b); }
     else if (d.team) { const b = blasters[+d.team]; b.team = +v; keep(b); }
+    else if (d.power) { const b = blasters[+d.power]; b.power = +v; keep(b); }
     else if (d.set) { const x = e.target; store.set("set:" + modeId, { ...store.get("set:" + modeId, {}), [d.set]: Math.min(+x.max, Math.max(+x.min, Math.round(+v) || 0)) }); x.blur(); }
     else return;
     e.target.blur(); lobby();

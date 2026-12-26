@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings } from "./powers.js?v=12";
+import { POWERS, Power, settings } from "./powers.js?v=13";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -66,6 +66,8 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
   let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
   let power = null, powTimer = 0, restart = false;
+  let flashCol = 0, flashN = 3, soundIdx = 0, flashing = false;
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   const found = store.get("lab", {});
   for (let i = 0; i < 8; i++) delete found[`Light ${i}`];   // old yes/no answers that never recorded the color
   const me = () => blasters[hand];
@@ -84,15 +86,19 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
       <div id="ask" class="note" role="status" hidden></div>
       <h2>Team colors</h2><p class="help">The blasters know three. The color stays until you change it.</p>
       <div class="row">${["Red", "Blue", "Violet"].map((n, i) => btn(`team:${i}`, n)).join("")}</div>
+      <h2>Flash a color</h2><p class="help">Blinks a color on the blaster a set number of times, driven from the phone. Tests whether we can make light patterns — for "you're it", low health, a countdown, and so on.</p>
+      <div class="row"><label>Color <select data-pick="flashcol">${["Red", "Blue", "Violet"].map((n, i) => `<option value="${i}" ${i === flashCol ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Times <input type="number" data-pick="flashn" min="1" max="10" value="${flashN}"></label><button data-do="flash" ${b?.up && !flashing ? "" : "disabled"}>${flashing ? "Flashing…" : "Flash"}</button></div>
       <h2>Which light is which?</h2><p class="help">Look at the back of the blaster, facing you. The plus sign is health and the lightning bolt is ammo. Both should go from green to red as they run down. Each button turns shooting on, sets one of them, then asks what you see.</p>
       <div class="row">${LEVELS.map(([n]) => btn(`hp:${n}`, `Health ${n}`)).join("")}</div>
       <div class="row">${LEVELS.map(([n]) => btn(`ammo:${n}`, `Ammo ${n}`)).join("")}</div>
       <h2>Sound packs</h2><p class="help">The blaster has 5 built-in sound sets. Tap one, pull the trigger to hear it, and if it's got a feel to it (deep, zappy, silly) jot that down. These can't be added to, but we can play any sound we like from the phone instead — see "Your own gun sound" below. Your blaster came in on pack ${b?.pack ?? "?"}; tap that number again when you finish.</p>
       <div class="row">${[0, 1, 2, 3, 4].map(i => btn(`pack:${i}`, `Pack ${i}`)).join("")}</div>
+      <h2>Explore the gun's sounds</h2><p class="help">Plays one of the blaster's built-in sounds by number, so we can hear what's in there and what we could trigger. Turn shooting on first. Step the number and tap Play; note any that stand out.</p>
+      <div class="row"><button class="quiet" data-do="sdn" aria-label="Lower number">−</button><span class="pill">Sound ${soundIdx}</span><button class="quiet" data-do="sup" aria-label="Higher number">+</button><button data-do="splay" ${b?.up ? "" : "disabled"}>Play sound ${soundIdx}</button></div>
       <h2>Your own gun sound</h2><p class="help">Silences the blaster and plays the shot from this phone. Needs shooting on.</p>
       <div class="row"><label>Sound <select data-pick="noise">${[["", "Blaster's own"], ["ray", "Ray gun"], ["shotgun", "Shotgun"], ["quack", "Quack"]].map(([v, n]) => `<option value="${v}" ${v === noise ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
-      <h2>Second try</h2><p class="help">The fake hit and numbered sounds did nothing before. The original app sent a "base mode" message first, so tap Base mode, then try the others.</p>
-      <div class="row">${btn("base", "Base mode")}${btn("fake", "Fake hit")}${btn("sound", "Sound 1")}</div>
+      <h2>Second try</h2><p class="help">The fake hit did nothing before. The original app sent a "base mode" message first, so tap Base mode, then try Fake hit. (If the sound explorer above is silent, try Base mode first there too.)</p>
+      <div class="row">${btn("base", "Base mode")}${btn("fake", "Fake hit")}</div>
       <h2>Power-ups</h2><p id="pow" class="callout" role="status">${power ? esc(power.text(Date.now())) : ""}</p>
       <p class="help">Turns shooting on, gives the blaster in your hand new settings, then puts its own back. Switching the blaster off should clear them too. If one does nothing, change "Apply" and try again.</p>
       <div class="row"><label>Seconds <input type="number" data-pick="secs" min="10" max="20" value="${store.get("labsecs", 15)}"></label><label>Apply <select data-pick="restart"><option value="">In the middle of play</option><option value="1" ${restart ? "selected" : ""}>With a quick restart</option></select></label></div>
@@ -232,6 +238,10 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
     if (d === "shut") return shut();
     if (d === "fire") return setFiring(!firing);
     if (d === "beam" || d === "duck") { t.disabled = true; return open(d); }
+    if (d === "flash") return flashColor();
+    if (d === "sdn") { soundIdx = Math.max(0, soundIdx - 1); return render(); }
+    if (d === "sup") { soundIdx = Math.min(255, soundIdx + 1); return render(); }
+    if (d === "splay") { await setFiring(true); me()?.send([0x4E, soundIdx, 1]); tell(`Played sound ${soundIdx} — listen`); return; }
     if (t.dataset.ans) { found[pending] = t.dataset.ans; pending = null; save(); return render(); }
     if (d === "skip") pending = null;
     if (d === "clear") { for (const k in found) delete found[k]; save(); }
@@ -239,10 +249,20 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
     render();
   });
   function setNoise(v) { noise = v; for (const b of blasters) b.setVolume(v ? 0 : store.get("volume", 31)); }
+  async function flashColor() {   // blink a color on and off by toggling team color (a confirmed command), from the phone
+    const b = me(); if (!b?.up || flashing) return;
+    const alt = flashCol === 2 ? 0 : 2;   // a contrasting color to blink against
+    flashing = true; render();
+    for (let i = 0; i < flashN; i++) { b.setTeam(flashCol); await sleep(260); b.setTeam(alt); await sleep(200); }
+    b.setTeam(flashCol);
+    flashing = false; tell(`Flashed ${["Red", "Blue", "Violet"][flashCol]} ${flashN} time${flashN === 1 ? "" : "s"}`); render();
+  }
   el.addEventListener("change", e => {
     const k = e.target.dataset.pick, v = e.target.value;
     if (k === "hand") { hand = +v; render(); }
     if (k === "noise") { setNoise(v); if (v) gun(v); }
+    if (k === "flashcol") flashCol = +v;
+    if (k === "flashn") flashN = Math.min(10, Math.max(1, +v || 3));
     if (k === "lanes") wantLanes = +v;
     if (k === "dist") store.set("labdist", Math.min(60, Math.max(3, +v || 10)));
     if (k === "secs") store.set("labsecs", Math.min(20, Math.max(10, +v || 15)));

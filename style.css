@@ -69,3 +69,4 @@ button{touch-action:manipulation}
 
 #ask{position:sticky;top:8px;z-index:3;background:#22272e;box-shadow:0 4px 14px #000a}
 #ask input{flex:1 1 180px;min-width:0;font-size:16px}
+.pill{display:inline-flex;align-items:center;justify-content:center;padding:0 14px;min-height:44px;min-width:92px;border:1px solid var(--line);border-radius:6px;font-weight:700}

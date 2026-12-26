@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings } from "./powers.js?v=13";
+import { POWERS, Power, settings } from "./powers.js?v=14";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -66,8 +66,20 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
   let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
   let power = null, powTimer = 0, restart = false;
-  let flashCol = 0, flashN = 3, soundIdx = 0, flashing = false;
+  let flashCol = 0, flashN = 3, soundIdx = 0, flashing = false, wstep = -1;
   const sleep = ms => new Promise(r => setTimeout(r, ms));
+  // Guided test: one thing at a time. Tap the button, look at the blaster, say Worked or Nope.
+  const STEPS = [
+    { k: "Trigger", how: "Pull the trigger on the blaster. The box above should say the trigger was pulled.", label: "Turn shooting on", run: () => setFiring(true) },
+    { k: "Team Red", how: "The light on top should turn red.", label: "Set Red", run: () => me()?.setTeam(0) },
+    { k: "Team Blue", how: "The light on top should turn blue.", label: "Set Blue", run: () => me()?.setTeam(1) },
+    { k: "Team Violet", how: "The light on top should turn violet.", label: "Set Violet", run: () => me()?.setTeam(2) },
+    { k: "Color flash", how: "The light should blink a few times, then stop.", label: "Flash 3 times", run: () => { flashCol = 0; flashN = 3; return flashColor(); } },
+    { k: "Health light", how: "The + light on the back should shift toward red.", label: "Set health low", run: async () => { await setFiring(true); const b = me(); b?.send([0x39, Math.max(1, Math.round((b.maxHP || 10) * .1))]); } },
+    { k: "Ammo light", how: "The lightning-bolt light on the back should shift toward red.", label: "Set ammo low", run: async () => { await setFiring(true); const b = me(); b?.send([0x3B, Math.max(1, Math.round((b.maxAmmo || 10) * .1))]); } },
+    { k: "Built-in sound", how: "You should hear a sound straight from the blaster.", label: "Play a sound", run: async () => { await setFiring(true); me()?.send([0x4E, soundIdx, 1]); } },
+    { k: "Phone sound", how: "A sound should play from THIS phone, not the blaster.", label: "Play phone sound", run: () => gun("ray") },
+  ];
   const found = store.get("lab", {});
   for (let i = 0; i < 8; i++) delete found[`Light ${i}`];   // old yes/no answers that never recorded the color
   const me = () => blasters[hand];
@@ -84,7 +96,16 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
       <button data-do="fire" ${busy ? "disabled" : ""}>${busy ? "Setting up…" : firing ? "Turn shooting off" : "Turn shooting on"}</button></div>` : `<p class="note">Go back to the lobby and add a blaster first.</p>`}
       <div class="labbox"><p class="help">What the blasters are saying</p><ul id="lablog" class="feed"></ul></div>
       <div id="ask" class="note" role="status" hidden></div>
-      <h2>Team colors</h2><p class="help">The blasters know three. The color stays until you change it.</p>
+      <h2>Guided test — one at a time</h2>
+      ${wstep < 0 ? `<p class="help">Switch the blaster on with the trigger held, add it in the lobby, then run these one by one. Each step: tap the button, look at the blaster, tap Worked or Nope.</p>
+        <div class="row"><button data-do="wstart" ${b?.up ? "" : "disabled"}>${b?.up ? "Start guided test" : "Connect a blaster first"}</button></div>`
+      : wstep >= STEPS.length ? `<p class="note">All done. Your answers are saved under "What we found" at the bottom — tap Copy results to send them to me.</p>
+        <div class="row"><button class="quiet" data-do="wstart">Run again</button></div>`
+      : `<div class="note"><p><b>Step ${wstep + 1} of ${STEPS.length}: ${esc(STEPS[wstep].k)}</b></p><p>${esc(STEPS[wstep].how)}</p>
+        <div class="row"><button data-do="wdo" ${b?.up ? "" : "disabled"}>${esc(STEPS[wstep].label)}</button></div>
+        <div class="row"><button class="quiet" data-do="wyes">Worked ✓</button><button class="quiet" data-do="wno">Nope ✕</button><button class="quiet" data-do="wskip">Skip</button></div>
+        <div class="row"><button class="quiet" data-do="wback" ${wstep === 0 ? "disabled" : ""}>Back</button></div></div>`}
+      <h2>Team colors</h2><p class="help">Or test anything on its own, below. The blasters know three colors; each stays until you change it.</p>
       <div class="row">${["Red", "Blue", "Violet"].map((n, i) => btn(`team:${i}`, n)).join("")}</div>
       <h2>Flash a color</h2><p class="help">Blinks a color on the blaster a set number of times, driven from the phone. Tests whether we can make light patterns — for "you're it", low health, a countdown, and so on.</p>
       <div class="row"><label>Color <select data-pick="flashcol">${["Red", "Blue", "Violet"].map((n, i) => `<option value="${i}" ${i === flashCol ? "selected" : ""}>${n}</option>`).join("")}</select></label><label>Times <input type="number" data-pick="flashn" min="1" max="10" value="${flashN}"></label><button data-do="flash" ${b?.up && !flashing ? "" : "disabled"}>${flashing ? "Flashing…" : "Flash"}</button></div>
@@ -238,6 +259,11 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
     if (d === "shut") return shut();
     if (d === "fire") return setFiring(!firing);
     if (d === "beam" || d === "duck") { t.disabled = true; return open(d); }
+    if (d === "wstart") { wstep = 0; return render(); }
+    if (d === "wdo") return STEPS[wstep]?.run();
+    if (d === "wyes" || d === "wno") { found[`Test: ${STEPS[wstep].k}`] = d === "wyes" ? "worked" : "nope"; save(); wstep++; return render(); }
+    if (d === "wskip") { wstep++; return render(); }
+    if (d === "wback") { wstep = Math.max(0, wstep - 1); return render(); }
     if (d === "flash") return flashColor();
     if (d === "sdn") { soundIdx = Math.max(0, soundIdx - 1); return render(); }
     if (d === "sup") { soundIdx = Math.min(255, soundIdx + 1); return render(); }

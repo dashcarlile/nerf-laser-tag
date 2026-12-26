@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings } from "./powers.js?v=8";
+import { POWERS, Power, settings } from "./powers.js?v=11";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -64,18 +64,19 @@ const ART = {
 
 export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
-  let hand = 0, firing = false, busy = false, log = [], pending = null, draft = "", shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
+  let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
   let power = null, powTimer = 0, restart = false;
   const found = store.get("lab", {});
   for (let i = 0; i < 8; i++) delete found[`Light ${i}`];   // old yes/no answers that never recorded the color
   const me = () => blasters[hand];
   const save = () => store.set("lab", found);
-  const mark = k => found[k] === "no" || found[k] === "nothing" ? " ✕" : found[k] ? " ✓" : "";
+  const mark = k => /^(no|nothing)$/i.test(found[k]) ? " ✕" : found[k] ? " ✓" : "";
 
   // ---------- page ----------
   function render() {
     if (hand >= blasters.length) hand = 0;
     const b = me(), btn = (k, label, extra = "") => `<button class="quiet" data-try="${k}" data-label="${label}" ${b?.up ? "" : "disabled"} ${extra}>${label}${mark(label)}</button>`;
+    const spares = blasters.filter(x => x.up && x !== b).length;   // connected blasters that can be propped up as targets
     el.innerHTML = `<div class="row"><h2>Blaster Lab</h2><button class="quiet" data-do="leave">Back to lobby</button></div>
       ${blasters.length ? `<div class="row"><label>Blaster in your hand <select data-pick="hand">${blasters.map((x, i) => `<option value="${i}" ${i === hand ? "selected" : ""}>${esc(x.name)}${x.up ? "" : " (not connected)"}</option>`).join("")}</select></label>
       <button data-do="fire" ${busy ? "disabled" : ""}>${busy ? "Setting up…" : firing ? "Turn shooting off" : "Turn shooting on"}</button></div>` : `<p class="note">Go back to the lobby and add a blaster first.</p>`}
@@ -101,15 +102,22 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
       <h2>How wide is the beam?</h2><p class="help">Prop another blaster up with its dome facing you. You shoot ${PER_STEP} times at the dome, then ${PER_STEP} times at each spot farther to the left.</p>
       <div class="row"><label>Distance in feet <input type="number" data-pick="dist" min="3" max="60" value="${store.get("labdist", 10)}"></label><label>Blaster switch <select data-pick="mode">${["Indoor", "Outdoor"].map(x => `<option ${x === store.get("labmode", "Indoor") ? "selected" : ""}>${x}</option>`).join("")}</select></label>
       <button data-do="beam" ${blasters.filter(x => x.up).length < 2 ? "disabled" : ""}>${blasters.filter(x => x.up).length < 2 ? "Needs 2 connected blasters" : "Start beam test"}</button></div>
-      <h2>TV target</h2><p class="help">Mirror this phone to your TV and turn it sideways. Prop the target blaster under the screen, dome facing you, where the picture shows. Shoot the ducks, not the farmer. With one blaster, any shot while a duck is up counts, so it only tests your timing.</p>
-      <div class="row"><label>Targets <select data-pick="lanes">${[1, 2].map(n => `<option value="${n}" ${n === wantLanes ? "selected" : ""} ${n === 2 && blasters.length < 3 ? "disabled" : ""}>${n === 1 ? "1 target" : "2 targets (needs 3 blasters)"}</option>`).join("")}</select></label><button data-do="duck" ${b?.up ? "" : "disabled"}>Start TV target</button></div>
+      <h2>TV target (Duck Hunt)</h2><p class="help">Mirror this phone to your TV and turn it sideways. Prop a blaster under the screen where each duck shows, dome facing you, and add it in the lobby so it's connected. You hold one blaster and shoot; the propped ones are the targets. Shoot the ducks, not the farmer.</p>
+      <p class="note">${spares === 0 ? "No target blaster connected, so this can only test your timing. Prop another blaster under the screen and add it in the lobby to aim for real." : spares === 1 ? "1 target connected: aim at one duck for real. Connect one more for a left and a right duck." : "Enough targets connected: prop one under the LEFT duck and one under the RIGHT, then aim at the correct side."}</p>
+      <div class="row"><label>Ducks <select data-pick="lanes">${[1, 2].map(n => `<option value="${n}" ${n === wantLanes ? "selected" : ""} ${n === 2 && spares < 2 ? "disabled" : ""}>${n === 1 ? "1 duck" : "Left and right ducks (needs 2 targets)"}</option>`).join("")}</select></label><button data-do="duck" ${b?.up ? "" : "disabled"}>Start TV target</button></div>
       <h2>What we found</h2><textarea id="labout" readonly rows="8" aria-label="Lab results">${esc(report())}</textarea>
       <div class="row"><button class="quiet" data-do="copy">Copy results</button><button class="quiet" data-do="clear">Clear results</button></div>`;
     drawLog(); drawAsk();
   }
   const report = () => Object.entries(found).map(([k, v]) => `${k}: ${v}`).join("\n") || "Nothing yet. Try a button above.";
   const drawLog = () => { const l = $("#lablog"); if (l) l.innerHTML = log.map(x => `<li>${esc(x)}</li>`).join("") || "<li>Pull a trigger to check the connection.</li>"; };
-  function drawAsk() { const a = $("#ask"); if (!a) return; a.hidden = !pending; if (pending) a.innerHTML = `<div class="row"><p style="flex:1"><b>${esc(pending)}</b>: what did you see or hear?</p><button class="quiet askx" data-do="skip" aria-label="Close without answering">✕</button></div><div class="row"><input id="saw" maxlength="80" value="${esc(draft)}" aria-label="What you saw or heard"><button data-do="yes">Save</button><button class="quiet" data-do="no">Nothing</button></div>`; }
+  function drawAsk() {
+    const a = $("#ask"); if (!a) return; a.hidden = !pending; if (!pending) return;
+    const color = /^(Flash|Health|Ammo)/.test(pending);
+    const opts = color ? ["Green", "Yellow", "Red", "Blue", "Violet", "Other"] : ["Yes"];
+    a.innerHTML = `<div class="row"><p style="flex:1"><b>${esc(pending)}</b>: ${color ? "what color?" : "did it do anything?"} <span class="help">Tap one, or skip.</span></p><button class="quiet askx" data-do="skip" aria-label="Skip">✕</button></div>
+      <div class="row">${opts.map(o => `<button class="quiet" data-ans="${o}">${o}</button>`).join("")}<button class="quiet" data-ans="Nothing">Nothing</button></div>`;
+  }
   const tell = t => { log.unshift(t); log.length = Math.min(log.length, 6); drawLog(); };
 
   // ---------- blasters ----------
@@ -127,7 +135,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
     const b = me(), [what, n] = k.split(":"), i = +n;
     if (what === "team") return b.setTeam(i);
     if (what !== "over") await setFiring(true);
-    draft = ""; pending = label; drawAsk();
+    pending = label; drawAsk();
     const share = LEVELS.find(([x]) => x === n)?.[1], part = max => Math.max(1, Math.round(max * share));
     if (what === "begin") { await b.stop(); await b.start(); return; }
     if (what === "over") { if (!firing) { await setFiring(true); pending = label; drawAsk(); } return setFiring(false); }
@@ -218,7 +226,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   }
 
   document.addEventListener("click", async e => {
-    const t = e.target.closest("[data-try],[data-do],[data-pow]"); if (!t || !(el.contains(t) || scr.contains(t))) return;
+    const t = e.target.closest("[data-try],[data-do],[data-pow],[data-ans]"); if (!t || !(el.contains(t) || scr.contains(t))) return;
     if (t.dataset.pow) return empower(t.dataset.pow);
     if (t.dataset.try) return attempt(t.dataset.try, t.dataset.label);
     const d = t.dataset.do;
@@ -226,14 +234,13 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
     if (d === "shut") return shut();
     if (d === "fire") return setFiring(!firing);
     if (d === "beam" || d === "duck") { t.disabled = true; return open(d); }
-    if (d === "skip") { pending = null; draft = ""; }
-    if (d === "yes" || d === "no") { found[pending] = d === "yes" ? $("#saw").value.trim() || "yes" : "nothing"; pending = null; draft = ""; save(); }
+    if (t.dataset.ans) { found[pending] = t.dataset.ans; pending = null; save(); return render(); }
+    if (d === "skip") pending = null;
     if (d === "clear") { for (const k in found) delete found[k]; save(); }
     if (d === "copy") { const o = $("#labout"); o.select(); try { await navigator.clipboard.writeText(o.value); } catch { document.execCommand("copy"); } t.textContent = "Copied"; return; }
     render();
   });
   function setNoise(v) { noise = v; for (const b of blasters) b.setVolume(v ? 0 : store.get("volume", 31)); }
-  el.addEventListener("input", e => { if (e.target.id === "saw") draft = e.target.value; });
   el.addEventListener("change", e => {
     const k = e.target.dataset.pick, v = e.target.value;
     if (k === "hand") { hand = +v; render(); }

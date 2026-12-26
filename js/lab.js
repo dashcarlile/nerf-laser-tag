@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings } from "./powers.js?v=6";
+import { POWERS, Power, settings } from "./powers.js?v=7";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -56,6 +56,7 @@ export class DuckRound {   // times in ms
 }
 
 const NAMES = { 0x30: d => `Hit by player ${d[2]}: ${d[4]} health left`, 0x31: d => `Ammo is now ${d[1]}`, 0x32: d => `Fired. ${d[2]} shots left`, 0x3E: () => "Knocked out", 0x3F: () => "Back in the game", 0x49: () => "Trigger pulled", 0x52: () => "Reloaded" };
+const LEVELS = [["full", 1], ["half", .5], ["low", .1]];
 const ART = {
   duck: `<svg viewBox="0 0 120 90" role="img" aria-label="Duck"><path d="M18 52q-10-6-14-16 16 4 24 6 14-10 34-6 4-22 22-22 16 0 18 16l16 6-16 6q-2 10-10 14-4 26-36 26-30 0-38-30z" fill="#ffd23f"/><path d="M102 30l16 6-16 6z" fill="#ff6a1f"/><path d="M36 50q18-10 32 2-10 16-32-2z" fill="#d99a00"/><circle cx="88" cy="27" r="4" fill="#15191d"/></svg>`,
   friend: `<svg viewBox="0 0 120 90" role="img" aria-label="Farmer, do not shoot"><path d="M28 90q2-32 32-32t32 32z" fill="#4aa8ff"/><circle cx="60" cy="40" r="19" fill="#f2c9a0"/><path d="M26 28h68l-8-7H76L72 5H48l-4 16H34z" fill="#c98a3a"/><circle cx="53" cy="40" r="2.5"/><circle cx="67" cy="40" r="2.5"/><path d="M52 49q8 6 16 0" fill="none" stroke="#15191d" stroke-width="2"/></svg>`,
@@ -63,32 +64,36 @@ const ART = {
 
 export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
-  let hand = 0, firing = false, busy = false, log = [], pending = null, sound = 0, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
+  let hand = 0, firing = false, busy = false, log = [], pending = null, draft = "", shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
   let power = null, powTimer = 0, restart = false;
   const found = store.get("lab", {});
+  for (let i = 0; i < 8; i++) delete found[`Light ${i}`];   // old yes/no answers that never recorded the color
   const me = () => blasters[hand];
   const save = () => store.set("lab", found);
-  const mark = k => found[k] === "yes" ? " ✓" : found[k] === "no" ? " ✕" : "";
+  const mark = k => found[k] === "no" || found[k] === "nothing" ? " ✕" : found[k] ? " ✓" : "";
 
   // ---------- page ----------
   function render() {
     if (hand >= blasters.length) hand = 0;
-    const b = me(), btn = (k, label, extra = "") => `<button class="quiet" data-try="${k}" ${b?.up ? "" : "disabled"} ${extra}>${label}${mark(label)}</button>`;
+    const b = me(), btn = (k, label, extra = "") => `<button class="quiet" data-try="${k}" data-label="${label}" ${b?.up ? "" : "disabled"} ${extra}>${label}${mark(label)}</button>`;
     el.innerHTML = `<div class="row"><h2>Blaster Lab</h2><button class="quiet" data-do="leave">Back to lobby</button></div>
       ${blasters.length ? `<div class="row"><label>Blaster in your hand <select data-pick="hand">${blasters.map((x, i) => `<option value="${i}" ${i === hand ? "selected" : ""}>${esc(x.name)}${x.up ? "" : " (not connected)"}</option>`).join("")}</select></label>
       <button data-do="fire" ${busy ? "disabled" : ""}>${busy ? "Setting up…" : firing ? "Turn shooting off" : "Turn shooting on"}</button></div>` : `<p class="note">Go back to the lobby and add a blaster first.</p>`}
       <div class="labbox"><p class="help">What the blasters are saying</p><ul id="lablog" class="feed"></ul></div>
       <div id="ask" class="note" role="status" hidden></div>
-      <h2>Lights</h2><p class="help">Team colors are known to work. The numbered lights are untested.</p>
-      <div class="row">${["Red", "Blue", "Violet"].map((n, i) => btn(`team:${i}`, n)).join("")}${[0, 1, 2, 3, 4, 5, 6, 7].map(i => btn(`led:${i}`, `Light ${i}`)).join("")}</div>
-      <h2>Blaster sounds</h2><p class="help">Step through the numbers and listen. If they are all silent, turn shooting on and try again.</p>
-      <div class="row"><button class="quiet" data-do="prev" aria-label="Previous sound">−</button>${btn("sound", `Sound ${sound}`)}<button class="quiet" data-do="next" aria-label="Next sound">+</button></div>
-      <p class="help">Sound packs change what the blaster plays when you fire. Your blaster came in on pack ${b?.pack ?? "?"}. Tap that number again when you finish.</p>
+      <h2>Team colors</h2><p class="help">The blasters know three. The color stays until you change it.</p>
+      <div class="row">${["Red", "Blue", "Violet"].map((n, i) => btn(`team:${i}`, n)).join("")}</div>
+      <h2>Which light is which?</h2><p class="help">Look at the back of the blaster, facing you. The plus sign is health and the lightning bolt is ammo. Both should go from green to red as they run down. Each button turns shooting on, sets one of them, then asks what you see.</p>
+      <div class="row">${LEVELS.map(([n]) => btn(`hp:${n}`, `Health ${n}`)).join("")}</div>
+      <div class="row">${LEVELS.map(([n]) => btn(`ammo:${n}`, `Ammo ${n}`)).join("")}</div>
+      <h2>Which sound is which?</h2><p class="help">Each button makes one thing happen. Say what you hear, like "rising beeps".</p>
+      <div class="row">${btn("begin", "Game start")}${btn("over", "Game over")}${btn("empty", "Out of ammo")}${btn("reload", "Reload")}</div>
+      <h2>Sound packs</h2><p class="help">Tap a pack, pull the trigger, then describe it. Your blaster came in on pack ${b?.pack ?? "?"}. Tap that number again when you finish.</p>
       <div class="row">${[0, 1, 2, 3, 4].map(i => btn(`pack:${i}`, `Pack ${i}`)).join("")}</div>
       <h2>Your own gun sound</h2><p class="help">Silences the blaster and plays the shot from this phone. Needs shooting on.</p>
       <div class="row"><label>Sound <select data-pick="noise">${[["", "Blaster's own"], ["ray", "Ray gun"], ["shotgun", "Shotgun"], ["quack", "Quack"]].map(([v, n]) => `<option value="${v}" ${v === noise ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
-      <h2>Special moves</h2><p class="help">These turn shooting on first. "Fake hit" is how a TV villain could shoot you.</p>
-      <div class="row">${btn("fake", "Fake hit")}${btn("power", "Power shot")}${btn("healon", "Healing on")}${btn("healoff", "Healing off")}</div>
+      <h2>Second try</h2><p class="help">The fake hit and numbered sounds did nothing before. The original app sent a "base mode" message first, so tap Base mode, then try the others.</p>
+      <div class="row">${btn("base", "Base mode")}${btn("fake", "Fake hit")}${btn("sound", "Sound 1")}</div>
       <h2>Power-ups</h2><p id="pow" class="callout" role="status">${power ? esc(power.text(Date.now())) : ""}</p>
       <p class="help">Turns shooting on, gives the blaster in your hand new settings, then puts its own back. Switching the blaster off should clear them too. If one does nothing, change "Apply" and try again.</p>
       <div class="row"><label>Seconds <input type="number" data-pick="secs" min="10" max="20" value="${store.get("labsecs", 15)}"></label><label>Apply <select data-pick="restart"><option value="">In the middle of play</option><option value="1" ${restart ? "selected" : ""}>With a quick restart</option></select></label></div>
@@ -104,7 +109,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   }
   const report = () => Object.entries(found).map(([k, v]) => `${k}: ${v}`).join("\n") || "Nothing yet. Try a button above.";
   const drawLog = () => { const l = $("#lablog"); if (l) l.innerHTML = log.map(x => `<li>${esc(x)}</li>`).join("") || "<li>Pull a trigger to check the connection.</li>"; };
-  function drawAsk() { const a = $("#ask"); if (!a) return; a.hidden = !pending; if (pending) a.innerHTML = `<p>Did <b>${esc(pending)}</b> do anything?</p><div class="row"><button data-do="yes">Yes</button><button class="quiet" data-do="no">Nothing</button></div>`; }
+  function drawAsk() { const a = $("#ask"); if (!a) return; a.hidden = !pending; if (pending) a.innerHTML = `<p><b>${esc(pending)}</b>: what did you see or hear?</p><div class="row"><input id="saw" maxlength="80" value="${esc(draft)}" aria-label="What you saw or heard"><button data-do="yes">Save</button><button class="quiet" data-do="no">Nothing</button></div>`; }
   const tell = t => { log.unshift(t); log.length = Math.min(log.length, 6); drawLog(); };
 
   // ---------- blasters ----------
@@ -120,11 +125,15 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   }
   async function attempt(k, label) {
     const b = me(), [what, n] = k.split(":"), i = +n;
-    if (["fake", "power", "healon", "healoff"].includes(what)) await setFiring(true);
     if (what === "team") return b.setTeam(i);
-    pending = label; drawAsk();
-    b.send({ led: [0x50, i, 3], sound: [0x4E, sound, 1], pack: [0x43, i], fake: [0x5A, 99, 1, 2, 0, 0], power: [0x37], healon: [0x53], healoff: [0x5C] }[what]);
-    if (what === "pack") tell("Pull the trigger to hear this pack");
+    if (what !== "over") await setFiring(true);
+    draft = ""; pending = label; drawAsk();
+    const share = LEVELS.find(([x]) => x === n)?.[1], part = max => Math.max(1, Math.round(max * share));
+    if (what === "begin") { await b.stop(); await b.start(); return; }
+    if (what === "over") { if (!firing) { await setFiring(true); pending = label; drawAsk(); } return setFiring(false); }
+    if (what === "reload") return tell("Now press the reload button");
+    b.send({ hp: [0x39, part(b.maxHP)], ammo: [0x3B, part(b.maxAmmo)], empty: [0x3B, 0], pack: [0x43, i], base: [0x58], fake: [0x5A, 99, 1, 2, 0, 0], sound: [0x4E, 1, 1] }[what]);
+    if (what === "pack" || what === "empty") tell("Now pull the trigger");
   }
   async function empower(kind) {
     const b = me(), name = POWERS[kind].name;
@@ -211,19 +220,19 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
   document.addEventListener("click", async e => {
     const t = e.target.closest("[data-try],[data-do],[data-pow]"); if (!t || !(el.contains(t) || scr.contains(t))) return;
     if (t.dataset.pow) return empower(t.dataset.pow);
-    if (t.dataset.try) return attempt(t.dataset.try, t.textContent.replace(/ [✓✕]$/, ""));
+    if (t.dataset.try) return attempt(t.dataset.try, t.dataset.label);
     const d = t.dataset.do;
     if (d === "leave") { await setFiring(false); setNoise(""); el.innerHTML = ""; return leave(); }
     if (d === "shut") return shut();
     if (d === "fire") return setFiring(!firing);
     if (d === "beam" || d === "duck") { t.disabled = true; return open(d); }
-    if (d === "yes" || d === "no") { found[pending] = d; pending = null; save(); }
-    if (d === "prev" || d === "next") { sound = Math.min(255, Math.max(0, sound + (d === "next" ? 1 : -1))); pending = null; }
+    if (d === "yes" || d === "no") { found[pending] = d === "yes" ? $("#saw").value.trim() || "yes" : "nothing"; pending = null; draft = ""; save(); }
     if (d === "clear") { for (const k in found) delete found[k]; save(); }
     if (d === "copy") { const o = $("#labout"); o.select(); try { await navigator.clipboard.writeText(o.value); } catch { document.execCommand("copy"); } t.textContent = "Copied"; return; }
     render();
   });
   function setNoise(v) { noise = v; for (const b of blasters) b.setVolume(v ? 0 : store.get("volume", 31)); }
+  el.addEventListener("input", e => { if (e.target.id === "saw") draft = e.target.value; });
   el.addEventListener("change", e => {
     const k = e.target.dataset.pick, v = e.target.value;
     if (k === "hand") { hand = +v; render(); }

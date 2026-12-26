@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings } from "./powers.js?v=11";
+import { POWERS, Power, settings } from "./powers.js?v=12";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -87,9 +87,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave }) {
       <h2>Which light is which?</h2><p class="help">Look at the back of the blaster, facing you. The plus sign is health and the lightning bolt is ammo. Both should go from green to red as they run down. Each button turns shooting on, sets one of them, then asks what you see.</p>
       <div class="row">${LEVELS.map(([n]) => btn(`hp:${n}`, `Health ${n}`)).join("")}</div>
       <div class="row">${LEVELS.map(([n]) => btn(`ammo:${n}`, `Ammo ${n}`)).join("")}</div>
-      <h2>Which sound is which?</h2><p class="help">Each button makes one thing happen. Say what you hear, like "rising beeps".</p>
-      <div class="row">${btn("begin", "Game start")}${btn("over", "Game over")}${btn("empty", "Out of ammo")}${btn("reload", "Reload")}</div>
-      <h2>Sound packs</h2><p class="help">Tap a pack, pull the trigger, then describe it. Your blaster came in on pack ${b?.pack ?? "?"}. Tap that number again when you finish.</p>
+      <h2>Sound packs</h2><p class="help">The blaster has 5 built-in sound sets. Tap one, pull the trigger to hear it, and if it's got a feel to it (deep, zappy, silly) jot that down. These can't be added to, but we can play any sound we like from the phone instead — see "Your own gun sound" below. Your blaster came in on pack ${b?.pack ?? "?"}; tap that number again when you finish.</p>
       <div class="row">${[0, 1, 2, 3, 4].map(i => btn(`pack:${i}`, `Pack ${i}`)).join("")}</div>
       <h2>Your own gun sound</h2><p class="help">Silences the blaster and plays the shot from this phone. Needs shooting on.</p>
       <div class="row"><label>Sound <select data-pick="noise">${[["", "Blaster's own"], ["ray", "Ray gun"], ["shotgun", "Shotgun"], ["quack", "Quack"]].map(([v, n]) => `<option value="${v}" ${v === noise ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>

@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=22";
+import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=23";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -124,7 +124,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
       <p class="help">Or string it: plays sound ${soundIdx} over and over from the phone to make a long, held sound (like a steady machine gun). Lets us fake a sustained noise without changing the gun.</p>
       <div class="row"><label>Hold for <select data-pick="bsecs">${[1, 2, 3, 5].map(n => `<option value="${n}" ${n === burstSecs ? "selected" : ""}>${n}s</option>`).join("")}</select></label><button data-do="sburst" ${b?.up ? "" : "disabled"}>${bursting ? "Stop" : `String sound ${soundIdx}`}</button></div>
       <div class="row"><input type="text" data-pick="snote" placeholder="What is this sound? e.g. machine gun" value="${esc(soundNotes[soundIdx] || "")}" style="flex:1"></div>
-      <p class="help">Assign sound ${soundIdx} to a weapon (tap again to clear):</p>
+      <p class="help">Tap a weapon to give it sound ${soundIdx} — it plays straight away so you hear it as that weapon. Not right? Change the number and tap again.</p>
       <div class="row">${Object.entries(ROLE_LABELS).map(([k, n]) => `<button class="quiet" data-role="${k}">${n}${soundRoles[k] === soundIdx ? " ✓" : ""}</button>`).join("")}</div>
       <p class="help">Now: ${Object.entries(ROLE_LABELS).map(([k, n]) => { const v = soundRoles[k] ?? DEFAULT_SOUNDS[k]; return `${n} → ${v ?? "—"}${soundRoles[k] == null && v != null ? " (default)" : ""}`; }).join(" · ")}</p>
       <h2>Your own gun sound</h2><p class="help">Silences the blaster and plays the shot from this phone. Needs shooting on.</p>
@@ -133,7 +133,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
       <div class="row"><button data-do="remote" ${me()?.up ? "" : "disabled"}>${remote ? "Stop" : "Start picking"}</button>${remote ? `<span class="pill" id="rpick">${esc(PICKLIST[pick])}</span>` : ""}</div>
       <h2>Power-ups</h2><p id="pow" class="callout" role="status">${power ? esc(power.text(Date.now())) : ""}</p>
       <p class="help">Turns shooting on, gives the blaster in your hand new settings, then puts its own back. Switching the blaster off should clear them too. If one does nothing, change "Apply" and try again.</p>
-      <div class="row"><label>Seconds <input type="number" data-pick="secs" min="10" max="20" value="${store.get("labsecs", 15)}"></label><label>Apply <select data-pick="restart"><option value="">In the middle of play</option><option value="1" ${restart ? "selected" : ""}>With a quick restart</option></select></label></div>
+      <div class="row"><label>Seconds <input type="number" data-pick="secs" min="5" max="20" value="${store.get("labsecs", 15)}"></label><label>Apply <select data-pick="restart"><option value="">In the middle of play</option><option value="1" ${restart ? "selected" : ""}>With a quick restart</option></select></label></div>
       <div id="powers">${Object.entries(POWERS).map(([k, p]) => `<div><button data-pow="${k}" ${b?.up && b.attr && !power && !busy ? "" : "disabled"}>${p.name}</button><p class="help">${p.help}</p></div>`).join("")}</div>
       <h2>How wide is the beam?</h2><p class="help">Prop another blaster up with its dome facing you. You shoot ${PER_STEP} times at the dome, then ${PER_STEP} times at each spot farther to the left.</p>
       <div class="row"><label>Distance in feet <input type="number" data-pick="dist" min="3" max="60" value="${store.get("labdist", 10)}"></label><label>Blaster switch <select data-pick="mode">${["Indoor", "Outdoor"].map(x => `<option ${x === store.get("labmode", "Indoor") ? "selected" : ""}>${x}</option>`).join("")}</select></label>
@@ -291,11 +291,12 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     if (d === "splay") { await setFiring(true); me()?.send([0x4E, soundIdx, 1]); tell(`Played sound ${soundIdx} — listen`); return; }
     if (d === "sburst") { if (bursting) { bursting = false; return render(); } await setFiring(true); return burst(); }
     if (t.dataset.role) {
-      const k = t.dataset.role, on = soundRoles[k] !== soundIdx;
-      if (on) soundRoles[k] = soundIdx; else delete soundRoles[k];
-      store.set("soundroles", soundRoles);
-      tell(on ? `${ROLE_LABELS[k]} will play sound ${soundIdx}` : `${ROLE_LABELS[k]} sound cleared`);
-      return render();
+      const k = t.dataset.role;
+      soundRoles[k] = soundIdx; store.set("soundroles", soundRoles);
+      tell(`${ROLE_LABELS[k]} → sound ${soundIdx} (playing it now)`);
+      render();
+      await setFiring(true); preview(soundIdx);   // hear it the moment you assign it
+      return;
     }
     if (t.dataset.ans) { found[pending] = t.dataset.ans; pending = null; save(); return render(); }
     if (d === "skip") pending = null;
@@ -310,6 +311,11 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     const end = Date.now() + burstSecs * 1000;
     while (Date.now() < end && bursting && b.up) { b.send([0x4E, soundIdx, 1]); await sleep(110); }
     bursting = false; render();
+  }
+  async function preview(idx) {   // briefly string one sound so you hear it right when you assign it to a weapon
+    const b = me(); if (!b?.up) return;
+    const end = Date.now() + 1500;
+    while (Date.now() < end && b.up) { b.send([0x4E, idx, 1]); await sleep(110); }
   }
   async function flashColor() {   // blink a color on and off by toggling team color (a confirmed command), from the phone
     const b = me(); if (!b?.up || flashing) return;
@@ -329,7 +335,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     if (k === "flashn") flashN = Math.min(10, Math.max(1, +v || 3));
     if (k === "lanes") wantLanes = +v;
     if (k === "dist") store.set("labdist", Math.min(60, Math.max(3, +v || 10)));
-    if (k === "secs") store.set("labsecs", Math.min(20, Math.max(10, +v || 15)));
+    if (k === "secs") store.set("labsecs", Math.min(20, Math.max(5, +v || 15)));
     if (k === "restart") restart = !!v;
     if (k === "mode") store.set("labmode", v);
   });

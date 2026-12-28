@@ -1,3 +1,4 @@
+import { dirOf, angle } from "./look.js?v=39";
 // Rules engine: no Bluetooth and no page code in here, so every game can be tested without blasters.
 // To add a mini game, add an entry to MODES. Hooks: setup, hit, kill, respawn, tick, winner.
 
@@ -55,23 +56,24 @@ export const MODES = {
       const w = topScore(g), b = Math.min(...g.players.map(p => p.best ?? Infinity));
       return { title: g.players.length > 1 ? winners(w).title : b < Infinity ? `Best draw: ${b.toFixed(2)} seconds` : "No shots fired", ids: w.map(p => p.id) };
     } },
-  dronehunt: { name: "Drone Hunt", tag: "Solo: blast drones before they bolt", min: 1, mins: 2, cooldown: 1, solo: true, arena: true,
-    how: "One blaster, no targets to set up. A drone sweeps across the phone screen and locks on — the instant it flares red, pull the trigger. Miss the window, or fire at nothing, and your streak resets. Down as many as you can before time runs out. No blaster? Tap the screen to fire.",
-    setup(g) { g.downed = 0; g.combo = 0; g.bestCombo = 0; spawnDrone(g); },
-    tick(g) {
-      const d = g.drone; if (!d) return;
-      if (!d.alive) { if (g.now >= d.nextAt) spawnDrone(g); return; }
-      if (g.now >= d.escapeAt) { d.alive = false; g.combo = 0; g.fx.feed?.("A drone got away"); d.nextAt = g.now + 0.6; }
+  dronehunt: { name: "Drone Hunt", tag: "Solo: turn around and hunt them down", min: 1, mins: 2, cooldown: 1, solo: true, arena: true,
+    how: "Drones come at you from every side. Hold the phone up like a window and turn around to find them: the world stays put while you move. Put the crosshair on one and pull the trigger. If a drone reaches you, you lose a heart, and five hearts is all you get. The dots at the bottom right show where they are. You can also tap the screen to fire.",
+    setup(g) { Object.assign(g, { downed: 0, combo: 0, bestCombo: 0, shield: 5, hurtAt: -9, look: { yaw: 0, pitch: 0 }, drones: [], booms: [], made: 0, nextAt: 1 }); g.aimed = t => droneInSight(g, t); },
+    frame(g) {
+      for (const d of g.drones.filter(d => g.now >= d.born + d.life)) {
+        g.drones.splice(g.drones.indexOf(d), 1); g.shield--; g.combo = 0; g.hurtAt = g.now; g.fx.signal?.(); g.fx.feed?.("A drone got you");
+        if (g.shield <= 0) return g.finish("The drones got you");
+      }
+      if (g.now >= g.nextAt && g.drones.length < Math.min(5, 1 + Math.floor(g.downed / 3))) spawnDrone(g);
     },
     shot(g, p, t) {
-      const d = g.drone; if (!d) return;
-      if (d.alive && t >= d.exposeAt && t < d.escapeAt) {
-        g.downed++; g.combo++; g.bestCombo = Math.max(g.bestCombo, g.combo);
-        const fast = Math.max(0, Math.round(4 - (t - d.exposeAt) * 4));
-        g.add(p, 10 + fast + Math.min(10, (g.combo - 1) * 2));
-        g.fx.feed?.(`Drone down — ${g.combo}× streak`);
-        d.alive = false; d.nextAt = t + Math.max(0.35, 1 - g.downed * 0.02);
-      } else { g.combo = 0; g.add(p, -2); g.fx.feed?.("Fired at nothing"); }
+      const d = droneInSight(g, t);
+      if (!d) { g.combo = 0; g.add(p, -2); return; }
+      const s = droneAt(d, t);
+      g.drones.splice(g.drones.indexOf(d), 1); g.booms = [...g.booms.slice(-5), { id: d.id, yaw: s.yaw, pitch: s.pitch, size: hitSize(s.far) }];
+      g.downed++; g.combo++; g.bestCombo = Math.max(g.bestCombo, g.combo); g.nextAt = Math.min(g.nextAt, t + .6);
+      g.add(p, 10 + Math.round(s.far * 5) + Math.min(10, (g.combo - 1) * 2));   // more for catching it far away
+      g.fx.feed?.(`Drone down, ${g.combo}× streak`);
     },
     winner(g) { const s = g.players[0]; return { title: `${s.name} downed ${g.downed} drone${g.downed === 1 ? "" : "s"}`, ids: [s.id] }; } },
   western: { name: "Western Showdown", tag: "Count your paces, turn and draw", min: 2, max: 2, mins: 15, cooldown: 1, live: true,
@@ -206,10 +208,21 @@ function winDuel(g, p, why) {
   newDuel(g, `${why} ${p.name} takes it.`);
 }
 function spawnDrone(g) {
-  const hard = Math.min(1, g.downed / 18);
-  const lead = 0.45 + (1 - hard) * 0.8 + g.rng() * 0.7;        // approach time before it exposes
-  const window = Math.max(0.6, 1.5 - hard * 0.8);              // how long it stays lockable
-  g.drone = { id: (g.drone?.id || 0) + 1, alive: true, exposeAt: g.now + lead, escapeAt: g.now + lead + window, nextAt: 0 };
+  const hard = Math.min(1, g.downed / 20), r = g.rng, first = !g.made;
+  g.drones.push({ id: ++g.made, born: g.now, life: (first ? 14 : 11 - hard * 4) + r() * 2, yaw: first ? r() * 80 - 40 : r() * 360, pitch: r() * 32 - 2,   // the first one is in front, the rest anywhere
+    drift: (r() - .5) * (6 + hard * 10), sway: 3 + r() * 6, speed: .8 + r() * .8, phase: r() * 6 });
+  g.nextAt = g.now + 2.5 - hard * 1.3;
+}
+// Where a drone is at a moment. far: 1 when it appears, 0 when it reaches the player
+export function droneAt(d, t) {
+  const s = Math.max(0, t - d.born), a = s * d.speed + d.phase;
+  return { yaw: d.yaw + d.drift * s + d.sway * Math.sin(a), pitch: d.pitch + d.sway * .5 * Math.sin(a * 1.7), far: Math.max(0, 1 - s / d.life) };
+}
+export const hitSize = far => 5 + (1 - far) * 8;   // degrees from its middle that still count
+function droneInSight(g, t) {
+  const look = dirOf(g.look.yaw, g.look.pitch); let best = null, by = 0;
+  for (const d of g.drones) { const s = droneAt(d, t), over = hitSize(s.far) - angle(look, dirOf(s.yaw, s.pitch)); if (over >= by) { best = d; by = over; } }
+  return best;
 }
 function makeIt(g, p) { g.role(p, "It", RED); g.say(`${p.name} is It!`); g.fx.signal?.(); }
 function nextDraw(g) { g.signalAt = null; g.fired = new Set(); g.banner = "Wait"; g.quietUntil = g.now + 1; g.readyAt = Math.ceil(g.now) + 3 + Math.floor(g.rng() * 5); }
@@ -291,6 +304,7 @@ export class Game {
   shot(id, now) { if (!this.over) { this.now = Math.max(this.now, now); this.mode.shot?.(this, this.byId(id), now); } }
   tick(elapsed) {   // call often: rules run once per whole second
     this.now = Math.max(this.now, elapsed);
+    if (!this.over) this.mode.frame?.(this);
     while (!this.over && this.elapsed < Math.floor(elapsed)) {
       this.elapsed++;
       if (this.mode.frenzy && !this.frenzy && this.secs > 90 && this.secs - this.elapsed <= this.mode.frenzy) {

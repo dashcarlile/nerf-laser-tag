@@ -1,9 +1,10 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=38";
-import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=38";
-import { makeLab } from "./lab.js?v=38";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, settings as settings36 } from "./powers.js?v=38";
-import { Rules } from "./rules.js?v=38";
-import { makeStore, clean } from "./settings.js?v=38";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=39";
+import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=39";
+import { makeLab } from "./lab.js?v=39";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, settings as settings36 } from "./powers.js?v=39";
+import { makeArena } from "./arena.js?v=39";
+import { Rules } from "./rules.js?v=39";
+import { makeStore, clean } from "./settings.js?v=39";
 
 const $ = id => document.getElementById(id);
 
@@ -139,7 +140,7 @@ function host() {
     const p = game.players.find(p => ["It", "King", "Bomb"].includes(p.role));
     return p ? `${p.name} ${{ It: "is It!", King: "is King!", Bomb: "has the bomb!" }[p.role]}` : "";
   }
-  function draw() { const s = snapshot(); drawStage(s); channel.postMessage({ stage: s }); syncArena(); }
+  function draw() { const s = snapshot(); drawStage(s); channel.postMessage({ stage: s }); arena.sync(); }
   channel.onmessage = e => { if (e.data.hello) draw(); };
 
   function awards() {
@@ -154,63 +155,8 @@ function host() {
   }
 
   // ---------- Drone Hunt arena (a live, animated view for the solo "arena" mode; the engine still owns the rules) ----------
-  const av = { id: 0, x: 0, y: 0, vx: 0, vy: 0, downed: 0, lastFrame: 0, wasExposed: false, built: false };
-  let arenaRAF = 0;
-  const DRONE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="6" r="2.4"/><rect x="9" y="10" width="6" height="5" rx="1"/><path d="M5 8.4 9.5 12M19 8.4 14.5 12M10 15l-1.5 3M14 15l1.5 3"/></svg>';
-  function buildArena() {
-    if (av.built) return;
-    $("arena").innerHTML = `<div id="ahud"></div><div id="axhair"></div><div id="adrone" hidden><span class="dbody">${DRONE_SVG}</span><span class="dring"></span></div><div id="amsg"></div>`;
-    av.built = true;
-  }
-  function boom(x, y) {
-    const b = document.createElement("div"); b.className = "boom"; b.style.left = x + "px"; b.style.top = y + "px";
-    $("arena").appendChild(b); setTimeout(() => b.remove(), 360);
-  }
-  function renderArena(now) {
-    const g = game; if (!g) return;
-    const arena = $("arena"), W = arena.clientWidth, H = arena.clientHeight;
-    const t = (Date.now() - startAt) / 1000, left = Math.max(0, g.secs - Math.floor(t)), p = g.players[0];
-    $("ahud").innerHTML = `<span>⏱ ${clock(left)}</span><span>◎ ${p ? p.score : 0}</span><span class="${g.combo > 1 ? "hot" : ""}">${g.combo}× streak</span><span>${g.downed} down</span>`;
-    const ad = $("adrone");
-    if (phase !== "live") {
-      ad.hidden = true;
-      $("amsg").textContent = phase === "countdown" ? String(count || "GO!") : phase === "setup" ? "Linking blaster…" : phase === "ending" ? "Hunt over" : "";
-      av.lastFrame = now; return;
-    }
-    $("amsg").textContent = "";
-    if (g.downed > av.downed) { av.downed = g.downed; boom(av.x, av.y); beep(1200, 130); }
-    const d = g.drone, lockable = d && d.alive && t < d.escapeAt;
-    if (!lockable) { ad.hidden = true; av.wasExposed = false; av.lastFrame = now; return; }
-    if (d.id !== av.id) {   // a fresh drone sweeps in from a random spot
-      av.id = d.id; const m = 72;
-      av.x = m + Math.random() * Math.max(1, W - 2 * m); av.y = 46 + Math.random() * Math.max(1, H - 112);
-      const hard = Math.min(1, g.downed / 18), sp = 90 + hard * 120 + Math.random() * 60, a = Math.random() * 6.283;
-      av.vx = Math.cos(a) * sp; av.vy = Math.sin(a) * sp; av.wasExposed = false;
-    }
-    const dt = Math.min(.05, av.lastFrame ? (now - av.lastFrame) / 1000 : 0); av.lastFrame = now;
-    const m = 72; av.x += av.vx * dt; av.y += av.vy * dt;
-    if (av.x < m) { av.x = m; av.vx = Math.abs(av.vx); } if (av.x > W - m) { av.x = W - m; av.vx = -Math.abs(av.vx); }
-    if (av.y < 40) { av.y = 40; av.vy = Math.abs(av.vy); } if (av.y > H - 56) { av.y = H - 56; av.vy = -Math.abs(av.vy); }
-    ad.hidden = false; ad.style.transform = `translate(${av.x}px,${av.y}px)`;
-    const exposed = t >= d.exposeAt;
-    ad.classList.toggle("lock", exposed);
-    if (exposed && !av.wasExposed) { av.wasExposed = true; beep(1600, 110); }
-  }
-  function frameArena(now) {
-    const inArena = game && game.mode.arena && ["setup", "countdown", "live", "ending"].includes(phase);
-    if (!inArena) { arenaRAF = 0; document.body.classList.remove("arena"); return; }
-    renderArena(now); arenaRAF = requestAnimationFrame(frameArena);
-  }
-  function syncArena() {
-    const inArena = !!(game && game.mode.arena && ["setup", "countdown", "live", "ending"].includes(phase));
-    document.body.classList.toggle("arena", inArena);
-    if (inArena) { buildArena(); if (!arenaRAF) arenaRAF = requestAnimationFrame(frameArena); }
-  }
-  function arenaFire() {   // tap-to-fire fallback so Drone Hunt is playable with no blaster
-    if (!(game && game.mode.arena && phase === "live")) return;
-    const p = game.players[0]; if (!p) return;
-    p.shots++; gun("ray"); game.shot(p.id, (Date.now() - startAt) / 1000);
-  }
+  const arena = makeArena({ el: $("arena"), beep, clock, end: () => $("end").click(), state: () => ({ game, phase, count, t: phase === "live" ? (Date.now() - startAt) / 1000 : 0 }),
+    fire() { const p = game.players[0]; p.shots++; gun("ray"); game.shot(p.id, (Date.now() - startAt) / 1000); } });   // tapping the screen fires too
 
   // ---------- blasters ----------
   const on = {
@@ -227,7 +173,7 @@ function host() {
         else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; }
         else if (c === 0x52) { const now = Date.now(); if (p.nades > 0 && b.lastReload && now - b.lastReload < 700) { b.lastReload = 0; throwNade(b, p); } else b.lastReload = now; }
       }
-      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { if (!powers.has(b) || b.phone) b.playSound(gun); p.shots++; game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
+      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { if (!powers.has(b) || b.phone) b.playSound(gun); p.shots++; if (game.mode.arena) arena.aim(); game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
       else if (c === 0x31) p.ammo = d[1];
     },
     async link(b, up) {
@@ -402,6 +348,7 @@ function host() {
     if (b.attr) b.send(game.mode.topUp ? settings36(handicap(b.attr, b.power || 0), { [MAXHP]: TOP_UP }) : handicap(b.attr, b.power || 0));   // per-player power handicap: damage/maxHP/reload, re-applied each game (0x36, never saved to the blaster). HP itself is set just after start().
   }
   async function start() {
+    if (MODES[modeId].arena) { arena.askMotion(); arena.begin(); }   // must come first: phones only allow motion straight from a tap
     const list = blasters.filter(b => b.up).slice(0, MODES[modeId].max), my = ++run;
     feed = []; result = null; skip = false; phase = "setup";
     game = new Game(modeId, list, settings(), {
@@ -460,7 +407,6 @@ function host() {
 
   const lab = makeLab({ blasters, store, esc, beep, gun, say, keep: b => keep(b), reload, games: Object.entries(MODES).filter(([, m]) => !m.solo).map(([id, m]) => [id, m.name]), leave: toLobby, modes: Object.values(MODES).map(m => m.name) });
   $("labbtn").onclick = () => { phase = "lab"; keepAwake(); lobby(); lab.open(); scrollTo(0, 0); };
-  $("arena").addEventListener("click", arenaFire);
 
   // ---------- controls ----------
   $("add").onclick = () => addReal(false); $("all").onclick = () => addReal(true); $("recon").onclick = () => reconnectGuns(true); $("bot").onclick = addBot; $("start").onclick = start;

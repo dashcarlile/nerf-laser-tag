@@ -62,21 +62,15 @@ body:not([data-phase=lobby]) .lobby{display:none}
 #again,#back{display:none}[data-phase=result] #again,[data-phase=result] #back{display:block}
 [data-phase=result] #end,[data-phase=ending] #end{display:none}
 /* Drone Hunt arena */
-#arena{display:none;position:relative;height:min(68vh,560px);margin-top:16px;overflow:hidden;border:1px solid var(--line);border-left:3px solid var(--orange);background:radial-gradient(circle at 50% 42%,rgba(255,106,31,.07),transparent 62%),repeating-linear-gradient(0deg,transparent 0 26px,rgba(43,53,64,.3) 26px 27px),repeating-linear-gradient(90deg,transparent 0 26px,rgba(43,53,64,.3) 26px 27px),var(--panel);clip-path:polygon(0 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%);touch-action:manipulation;user-select:none;-webkit-user-select:none;cursor:crosshair}
+#arena{display:none;position:fixed;inset:0;z-index:20;overflow:hidden;background:#060a10;touch-action:none;user-select:none;-webkit-user-select:none}
+#arena canvas{position:absolute;inset:0;width:100%;height:100%}
+#ahint{position:absolute;left:16px;right:16px;top:calc(50% + 70px);margin:0;text-align:center;color:var(--text);text-shadow:0 1px 6px #000;pointer-events:none}
+#aend{position:absolute;left:14px;bottom:calc(20px + env(safe-area-inset-bottom));z-index:4}
 body.arena #arena{display:block}
 body.arena #stage{display:none}
-#ahud{position:absolute;top:0;left:0;right:0;display:flex;justify-content:space-between;gap:8px;padding:10px 14px;font-weight:800;font-size:.82rem;letter-spacing:.5px;color:var(--dim);text-transform:uppercase;background:linear-gradient(180deg,rgba(7,10,13,.85),transparent);z-index:3}
+#ahud{position:absolute;top:env(safe-area-inset-top);left:0;right:0;display:flex;justify-content:space-between;gap:8px;padding:10px 14px;font-weight:800;font-size:.82rem;letter-spacing:.5px;color:var(--dim);text-transform:uppercase;background:linear-gradient(180deg,rgba(7,10,13,.85),transparent);z-index:3}
 #ahud .hot{color:var(--orange);text-shadow:0 0 12px rgba(255,106,31,.6)}
-#axhair{position:absolute;left:50%;top:50%;width:46px;height:46px;transform:translate(-50%,-50%);opacity:.4;pointer-events:none;background:linear-gradient(var(--dim),var(--dim)) 50% 0/2px 14px no-repeat,linear-gradient(var(--dim),var(--dim)) 50% 100%/2px 14px no-repeat,linear-gradient(var(--dim),var(--dim)) 0 50%/14px 2px no-repeat,linear-gradient(var(--dim),var(--dim)) 100% 50%/14px 2px no-repeat}
-#adrone{position:absolute;top:0;left:0;width:72px;height:72px;margin:-36px 0 0 -36px;display:grid;place-items:center;will-change:transform;pointer-events:none;color:var(--c1);filter:drop-shadow(0 0 6px rgba(0,0,0,.6))}
-#adrone .dbody{width:54px;height:54px}#adrone .dbody svg{width:100%;height:100%}
-#adrone .dring{position:absolute;inset:-4px;border:2px dashed var(--dim);border-radius:50%;opacity:.35}
-#adrone.lock{color:var(--orange)}
-#adrone.lock .dring{border-color:var(--orange);border-style:solid;opacity:1;animation:lockpulse .5s infinite alternate}
-@keyframes lockpulse{from{transform:scale(1)}to{transform:scale(1.14);box-shadow:0 0 18px rgba(255,106,31,.5)}}
 #amsg{position:absolute;inset:0;display:grid;place-items:center;font-size:clamp(2em,9vw,3.4em);font-weight:800;color:var(--orange);text-shadow:0 0 24px rgba(255,106,31,.5);pointer-events:none}
-.boom{position:absolute;width:72px;height:72px;margin:-36px 0 0 -36px;border-radius:50%;background:radial-gradient(circle,rgba(255,214,150,.95),rgba(255,106,31,.6) 40%,transparent 70%);animation:boom .36s ease-out forwards;pointer-events:none;z-index:2}
-@keyframes boom{from{transform:scale(.3);opacity:1}to{transform:scale(1.6);opacity:0}}
 /* scoreboard */
 #stage{padding-top:18px;font-variant-numeric:tabular-nums}
 .modename{color:var(--dim);font-size:1.2em;text-transform:uppercase;letter-spacing:2px}.modename b{color:var(--orange)}

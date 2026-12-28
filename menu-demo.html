@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AlphaPoint — Mission Select (demo)</title>
+<style>
+:root{
+  --bg:#070a0d; --panel:#111820; --line:#2b3540; --text:#eef4f6; --dim:#8794a0;
+  --orange:#ff6a1f; --green:#58ff9d; --blue:#49b6ff; --red:#ff5a52; --yellow:#ffd23f; --purple:#b79aff; --cyan:#35e8ff;
+  font-size:16px;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{
+  background:var(--bg); color:var(--text); min-height:100vh; overflow-x:hidden;
+  font:1rem/1.4 Bahnschrift,"DIN Alternate","Segoe UI Semibold","Segoe UI",Roboto,sans-serif;
+  letter-spacing:.3px; -webkit-tap-highlight-color:transparent;
+}
+/* animated backdrop: drifting grid + glow + scanlines */
+body::before{
+  content:""; position:fixed; inset:-40%; z-index:-2;
+  background:
+    radial-gradient(60% 50% at 50% -5%, rgba(255,106,31,.22), transparent 70%),
+    radial-gradient(50% 40% at 85% 110%, rgba(53,232,255,.12), transparent 70%),
+    linear-gradient(transparent 0 2px, rgba(120,150,170,.05) 2px) 0 0/100% 34px,
+    linear-gradient(90deg, transparent 0 2px, rgba(120,150,170,.05) 2px) 0 0/34px 100%;
+  animation:drift 24s linear infinite;
+}
+body::after{
+  content:""; position:fixed; inset:0; z-index:-1; pointer-events:none;
+  background:repeating-linear-gradient(transparent 0 3px, rgba(0,0,0,.18) 3px 4px);
+  mix-blend-mode:multiply; opacity:.5;
+}
+@keyframes drift{to{transform:translate(34px,34px)}}
+
+/* HUD header */
+header{
+  position:sticky; top:0; z-index:5; backdrop-filter:blur(6px);
+  padding:max(14px,env(safe-area-inset-top)) 16px 10px;
+  background:linear-gradient(180deg, rgba(7,10,13,.92), rgba(7,10,13,.55));
+}
+.hud{display:flex; align-items:center; gap:10px}
+.mark{display:flex; align-items:baseline; gap:2px; font-weight:800; font-size:1.15rem; letter-spacing:1px}
+.mark .a{color:var(--orange); text-shadow:0 0 14px rgba(255,106,31,.8)}
+.mark .b{color:var(--text)}
+.mark::before{content:"◣"; color:var(--orange); margin-right:6px; filter:drop-shadow(0 0 6px rgba(255,106,31,.9))}
+.spacer{flex:1}
+.readout{display:flex; align-items:center; gap:14px; font-size:.72rem; color:var(--dim); text-transform:uppercase}
+.readout b{color:var(--text); font-weight:700}
+.live{display:inline-flex; align-items:center; gap:6px; color:var(--green)}
+.dot{width:8px; height:8px; border-radius:50%; background:var(--green); box-shadow:0 0 10px var(--green); animation:blink 1.4s steps(1) infinite}
+@keyframes blink{50%{opacity:.25}}
+.title{margin:12px 2px 2px; display:flex; align-items:center; gap:12px}
+.title h1{margin:0; font-size:1.5rem; letter-spacing:3px; text-transform:uppercase; font-weight:800}
+.title .ln{flex:1; height:2px; position:relative; background:linear-gradient(90deg,var(--orange),transparent)}
+.title .ln::after{content:""; position:absolute; top:-1px; left:0; width:40px; height:4px; background:var(--orange); box-shadow:0 0 12px var(--orange); border-radius:2px; animation:sweep 3.2s ease-in-out infinite}
+@keyframes sweep{0%,100%{left:0}50%{left:calc(100% - 40px)}}
+.sub{margin:4px 2px 0; color:var(--dim); font-size:.78rem; text-transform:uppercase; letter-spacing:2px}
+
+/* grid */
+main{padding:14px 12px 140px; max-width:1100px; margin:0 auto}
+.grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(150px,1fr)); gap:12px}
+@media(min-width:560px){.grid{grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}}
+
+.card{
+  --c:var(--orange);
+  position:relative; cursor:pointer; color:inherit; text-align:left;
+  background:linear-gradient(160deg, rgba(255,255,255,.04), rgba(0,0,0,.25)), var(--panel);
+  border:1px solid var(--line); padding:14px 14px 12px; min-height:138px;
+  clip-path:polygon(0 0, 100% 0, 100% calc(100% - 16px), calc(100% - 16px) 100%, 0 100%);
+  display:flex; flex-direction:column; gap:8px;
+  transition:transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+  animation:rise .5s both; animation-delay:var(--d,0s);
+}
+@keyframes rise{from{opacity:0; transform:translateY(14px)}}
+.card::before{ /* top accent bar */
+  content:""; position:absolute; left:0; top:0; height:3px; width:100%;
+  background:var(--c); box-shadow:0 0 14px var(--c); opacity:.65; transition:opacity .15s;
+}
+.card::after{ /* clipped corner tick */
+  content:""; position:absolute; right:0; bottom:0; width:16px; height:16px;
+  background:linear-gradient(135deg, transparent 50%, var(--c) 50%); opacity:.5;
+}
+.card:hover,.card:focus-visible{transform:translateY(-3px); border-color:var(--c); box-shadow:0 10px 30px rgba(0,0,0,.5), 0 0 0 1px var(--c), 0 0 22px -4px var(--c); outline:none}
+.card:hover::before{opacity:1}
+.card[aria-pressed="true"]{border-color:var(--c); box-shadow:0 0 0 1px var(--c), 0 0 26px -2px var(--c); background:linear-gradient(160deg, color-mix(in srgb,var(--c) 16%, transparent), rgba(0,0,0,.3)), var(--panel)}
+.card .ic{width:40px; height:40px; color:var(--c); filter:drop-shadow(0 0 8px color-mix(in srgb,var(--c) 70%, transparent))}
+.card .ic svg{width:100%; height:100%; display:block}
+.card .nm{font-size:1.06rem; font-weight:800; line-height:1.1; text-transform:uppercase; letter-spacing:.5px}
+.card .tg{font-size:.76rem; color:var(--dim); line-height:1.3; flex:1}
+.card .mt{display:flex; align-items:center; justify-content:space-between; font-size:.68rem; text-transform:uppercase; letter-spacing:1px; color:var(--dim)}
+.card .mt .pl{display:inline-flex; align-items:center; gap:5px}
+.card .tag{position:absolute; top:10px; right:12px; font-size:.6rem; letter-spacing:1.5px; color:var(--c); opacity:0; font-weight:700}
+.card[aria-pressed="true"] .tag{opacity:1}
+.card[aria-pressed="true"] .mt .go{color:var(--c)}
+
+/* deploy bar */
+.deploy{
+  position:fixed; left:0; right:0; bottom:0; z-index:6;
+  padding:12px 16px calc(12px + env(safe-area-inset-bottom));
+  background:linear-gradient(0deg, rgba(7,10,13,.96) 60%, transparent);
+  display:flex; align-items:center; gap:14px;
+}
+.deploy .info{flex:1; min-width:0}
+.deploy .info .k{font-size:.66rem; color:var(--dim); text-transform:uppercase; letter-spacing:2px}
+.deploy .info .v{font-size:1.15rem; font-weight:800; text-transform:uppercase; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--dim)}
+.deploy.on .info .v{color:var(--text)}
+.btn{
+  border:0; cursor:pointer; font:inherit; font-weight:800; letter-spacing:2px; text-transform:uppercase;
+  color:#180a02; background:var(--dim); padding:16px 26px; min-height:56px; white-space:nowrap;
+  clip-path:polygon(14px 0, 100% 0, 100% 100%, 0 100%, 0 14px);
+  transition:background .15s, box-shadow .15s, transform .1s;
+}
+.deploy.on .btn{background:var(--orange); box-shadow:0 0 26px -4px var(--orange)}
+.deploy.on .btn:active{transform:scale(.97)}
+.btn:disabled{cursor:default}
+</style>
+</head>
+<body>
+<header>
+  <div class="hud">
+    <div class="mark"><span class="a">ALPHA</span><span class="b">POINT</span></div>
+    <div class="spacer"></div>
+    <div class="readout">
+      <span class="live"><span class="dot"></span> Online</span>
+      <span>Squad <b id="squad">4</b></span>
+      <span>PWR <b>87%</b></span>
+    </div>
+  </div>
+  <div class="title"><h1>Mission Select</h1><div class="ln"></div></div>
+  <div class="sub">Choose your game — trigger confirms on the blaster</div>
+</header>
+
+<main>
+  <div class="grid" id="grid"></div>
+</main>
+
+<div class="deploy" id="deploy">
+  <div class="info"><div class="k">Selected</div><div class="v" id="sel">— no mission —</div></div>
+  <button class="btn" id="go" disabled>Deploy ▸</button>
+</div>
+
+<script>
+const I = {
+  cross:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
+  flags:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4M5 4h9l-2 3 2 3H5"/><path d="M19 21V9M19 9h-5"/></svg>',
+  skull:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a8 8 0 0 0-5 14v3h10v-3a8 8 0 0 0-5-14z"/><circle cx="9" cy="11" r="1.6" fill="currentColor"/><circle cx="15" cy="11" r="1.6" fill="currentColor"/><path d="M10 19v-2M14 19v-2"/></svg>',
+  bio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 9V3M9.5 13.5 4 17M14.5 13.5 20 17"/></svg>',
+  crown:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg>',
+  tag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 12 12 3h8v8l-9 9z"/><circle cx="16" cy="8" r="1.6" fill="currentColor"/></svg>',
+  shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 20 5v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>',
+  bolt:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+  boss:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7l3-3 2 3h6l2-3 3 3-2 4 2 3-4 4H8l-4-4 2-3z"/><circle cx="9.5" cy="11" r="1.4" fill="currentColor"/><circle cx="14.5" cy="11" r="1.4" fill="currentColor"/></svg>',
+};
+const MODES = [
+  {nm:"Free-for-All", tg:"Everyone for themselves. Most tags wins.", pl:"2+", ic:I.cross, c:"var(--orange)"},
+  {nm:"Team Battle", tg:"2–4 squads. Highest total takes it.", pl:"2+", ic:I.flags, c:"var(--blue)"},
+  {nm:"Last One Standing", tg:"Run out of lives and you're out.", pl:"2+", ic:I.skull, c:"var(--red)"},
+  {nm:"Zombie Outbreak", tg:"Get tagged, join the horde.", pl:"3+", ic:I.bio, c:"var(--green)"},
+  {nm:"King of the Hill", tg:"Steal the crown and hold it.", pl:"3+", ic:I.crown, c:"var(--yellow)"},
+  {nm:"Tag", tg:"You're It. One hit passes it on.", pl:"2+", ic:I.tag, c:"var(--purple)"},
+  {nm:"Protect the VIP", tg:"Guard your target. Hunt theirs.", pl:"4+", ic:I.shield, c:"var(--cyan)"},
+  {nm:"Quick Draw", tg:"Solo: how fast can you fire?", pl:"1+", ic:I.bolt, c:"var(--orange)"},
+  {nm:"Boss Battle", tg:"One monster. Everyone else hunts.", pl:"3+", ic:I.boss, c:"var(--red)"},
+];
+const grid=document.getElementById('grid'), deploy=document.getElementById('deploy'),
+      sel=document.getElementById('sel'), go=document.getElementById('go');
+let chosen=-1;
+MODES.forEach((m,i)=>{
+  const el=document.createElement('button');
+  el.className='card'; el.style.setProperty('--c',m.c); el.style.setProperty('--d',(i*0.05)+'s');
+  el.setAttribute('aria-pressed','false');
+  el.innerHTML=`<div class="tag">● Selected</div><div class="ic">${m.ic}</div>
+    <div class="nm">${m.nm}</div><div class="tg">${m.tg}</div>
+    <div class="mt"><span class="pl">◇ ${m.pl} players</span><span class="go">▸</span></div>`;
+  el.onclick=()=>{
+    chosen=i;
+    [...grid.children].forEach((c,j)=>c.setAttribute('aria-pressed', j===i?'true':'false'));
+    sel.textContent=m.nm; deploy.classList.add('on'); go.disabled=false;
+    deploy.style.setProperty('--orange', m.c);
+    go.style.background=m.c; go.style.boxShadow=`0 0 26px -4px ${m.c}`;
+    if(navigator.vibrate) navigator.vibrate(12);
+  };
+  grid.appendChild(el);
+});
+go.onclick=()=>{ if(chosen>=0) go.textContent='Deploying…'; };
+</script>
+</body>
+</html>

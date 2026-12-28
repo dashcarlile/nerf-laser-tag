@@ -1,7 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=21";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=21";
-import { makeLab } from "./lab.js?v=21";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=21";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=22";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=22";
+import { makeLab } from "./lab.js?v=22";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=22";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -205,7 +205,7 @@ function host() {
       $("players").innerHTML = blasters.map((b, i) => `<li class="${m.teams ? "t" + b.team : "solo"}">
         <input data-name="${i}" value="${esc(b.name)}" maxlength="16" aria-label="Player name">
         ${m.teams ? `<select data-team="${i}" aria-label="Team">${TEAMS.map((t, n) => `<option value="${n}" ${n === b.team ? "selected" : ""}>${t}</option>`).join("")}</select>` : ""}
-        <select data-power="${i}" aria-label="Power" title="Give a younger or weaker player a stronger blaster">${HANDICAPS.map((h, n) => `<option value="${n}" ${n === (b.power || 0) ? "selected" : ""}>${h.name}</option>`).join("")}</select>
+        <select data-power="${i}" aria-label="Loadout" title="Weapon class, or a kid boost to give a younger player a stronger blaster">${HANDICAPS.map((h, n) => `<option value="${n}" ${n === (b.power || 0) ? "selected" : ""}>${h.name}</option>`).join("")}</select>
         <small>${b.bot ? "Practice bot" : b.typeName} · ${b.up ? "Connected" : "Connecting…"}${b.battery != null && !b.bot ? ` · Battery ${b.battery}%` : ""}</small>
         <button class="quiet" data-drop="${i}">Remove</button></li>`).join("") || `<li class="empty">No blasters yet. Add yours, or add a few bots to try it out.</li>`;
     $("shuffle").hidden = !(m.teams && blasters.length > 1) && !(m.max && blasters.length > m.max);

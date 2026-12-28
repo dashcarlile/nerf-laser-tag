@@ -14,12 +14,15 @@ export function settings(attr, changes = {}) {
   return out;
 }
 
-// Per-player power handicap: give a younger/weaker player a stronger blaster so it's a fair fight.
-// More damage (their shots hurt more), more health (they survive longer), faster reload/fire.
+// Per-player loadout: a named set of blaster attributes, sent with 0x36 each game (never saved to the blaster).
+// Weapon classes (Rifle/SMG/Sniper) change how the blaster feels; the kid boosts also add health for a fair fight.
 export const HANDICAPS = [
   { name: "Normal" },
-  { name: "Strong", c: { [DAMAGE]: 4, [MAXHP]: 15, [RELOAD]: 1 } },
-  { name: "Super", c: { [DAMAGE]: 8, [MAXHP]: 25, [RELOAD]: 0, [RATE]: 4, [AMMO]: 20 } },
+  { name: "Rifle", c: { [DAMAGE]: 3, [RATE]: 2, [RELOAD]: 3, [AMMO]: 12 } },        // balanced, a notch above stock
+  { name: "SMG", c: { [DAMAGE]: 1, [RATE]: 4, [RELOAD]: 1, [AMMO]: 24 } },           // fast spray, weak per shot, big mag
+  { name: "Sniper", c: { [DAMAGE]: 6, [RATE]: 0, [RELOAD]: 6, [AMMO]: 4 } },         // big hit, slow fire and reload, few shots
+  { name: "Strong (kid boost)", c: { [DAMAGE]: 4, [MAXHP]: 15, [RELOAD]: 1 } },
+  { name: "Super (kid boost)", c: { [DAMAGE]: 8, [MAXHP]: 25, [RELOAD]: 0, [RATE]: 4, [AMMO]: 20 } },
 ];
 export const handicap = (attr, level) => settings(attr, HANDICAPS[level]?.c || {});   // always returns a 0x36, so level 0 resets to factory
 export const handicapHP = level => HANDICAPS[level]?.c?.[MAXHP] ?? null;

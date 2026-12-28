@@ -15,10 +15,12 @@ export const chooseBlaster = showAll => navigator.bluetooth.requestDevice(showAl
   ? { acceptAllDevices: true, optionalServices: [SVC] }
   : { filters: [{ services: [SVC] }, { namePrefix: "Nerf" }], optionalServices: [SVC] });
 
+export const PHONE_SOUNDS = { ray: "Ray gun", shotgun: "Shotgun", quack: "Quack" };   // shots the phone plays, with the blaster muted
+
 export class Blaster {
   constructor(dev, on) {   // on: { report(b, bytes), link(b, up) }
     Object.assign(this, { dev, on, id: dev?.id, up: false, want: true, q: Promise.resolve(), waiters: [],
-      type: null, maxHP: 10, maxAmmo: 10, battery: null, volume: 31, pid: 0, base: {}, seen: {} });
+      type: null, maxHP: 10, maxAmmo: 10, battery: null, volume: 31, sound: "", pid: 0, base: {}, seen: {} });
     this.onValue = e => { const v = e.target.value; this.receive(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice()); };
     dev?.addEventListener("gattserverdisconnected", () => {
       if (!this.up) return;
@@ -36,7 +38,7 @@ export class Blaster {
     n.addEventListener("characteristicvaluechanged", this.onValue);
     await n.startNotifications();
     this.up = true;
-    this.send([0x5B, this.volume]);
+    this.setVolume(this.volume);
   }
   async connect() { await this.open(); await this.info(); }
   async reconnect() {
@@ -77,7 +79,12 @@ export class Blaster {
     const b = await this.ask([0x51]);
     if (b) { const [lo, hi] = BATTERY[this.type] ?? BATTERY[0]; this.battery = Math.round(100 * Math.min(1, Math.max(0, (((b[1] << 8) | b[2]) - lo) / (hi - lo)))); }
   }
-  setVolume(v) { this.volume = v; return this.send([0x5B, v]); }
+  setVolume(v) { this.volume = v; return this.send([0x5B, PHONE_SOUNDS[this.sound] ? 0 : v]); }
+  setSound(v) { this.sound = v; return this.setVolume(this.volume); }   // "" = its own, "34" = built-in sound 34, "ray" = played by the phone
+  playSound(phone) {   // on every shot, and for the Lab's preview
+    if (PHONE_SOUNDS[this.sound]) phone(this.sound);
+    else if (this.sound !== "") this.send([0x4E, +this.sound, 1]);   // the 1 cuts off whatever the blaster is already playing
+  }
   setTeam(t) { return this.send([0x3D, t]); }
   stop() { return this.send([0x42]); }
   start() { return this.send([0x41, 0, 0]); }

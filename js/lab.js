@@ -1,5 +1,6 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=34";
+import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=35";
+import { PHONE_SOUNDS } from "./blaster.js?v=35";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -75,13 +76,21 @@ const SOUND_LABELS = {
   33: "3-round larger blast", 34: "Machine gun blast", 35: "3-4 round blast", 36: "Damage alarm",
   37: "Charge blast", 38: "Start / respawn / reload", 39: "Start / respawn / reload", 40: "Start / respawn / reload",
 };
-const soundLabel = i => SOUND_LABELS[i] || "";
+// The one Gun sound list: every built-in sound plus the phone's own, weapon-like ones first.
+export const SOUND_GROUPS = [
+  ["Blasts", [34, 32, 35, 33, 31, 37, 23, 21, 24, 25, 26, 27, 28]],
+  ["Played by the phone (mutes the blaster)", Object.keys(PHONE_SOUNDS)],
+  ["Effects", [17, 18, 22, 29, 30, 36, 38, 39, 40]],
+  ["Beeps", [0, 16, 19, 20]],
+  ["Spoken letters and numbers", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]],
+];
 
-export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [] }) {
+export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, modes = [] }) {
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
-  let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
+  let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", wantLanes = 1;
   let power = null, powTimer = 0, restart = false;
-  let flashCol = 0, flashN = 3, soundIdx = 0, flashing = false, wstep = -1, bursting = false, burstSecs = 5, burstGap = 110, seq = [];
+  let flashCol = 0, flashN = 3, flashing = false, wstep = -1;
+  const live = new Set();   // blasters switched into play. Normally just the one in your hand, so the others can't take stray hits
   let remote = false, pick = 0, pickTimer = 0;   // "pick a game with the blaster": trigger = next, pause (or reload) = choose
   const PICKLIST = modes.length ? modes : ["Free-for-All", "Team Battle", "Tag", "Zombie Outbreak"];
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -94,14 +103,13 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     { k: "Color flash", how: "The light should blink a few times, then stop.", label: "Flash 3 times", run: () => { flashCol = 0; flashN = 3; return flashColor(); } },
     { k: "Health light", how: "The + light on the back should shift toward red.", label: "Set health low", run: async () => { await setFiring(true); const b = me(); b?.send([0x39, Math.max(1, Math.round((b.maxHP || 10) * .1))]); } },
     { k: "Ammo light", how: "The lightning-bolt light on the back should shift toward red.", label: "Set ammo low", run: async () => { await setFiring(true); const b = me(); b?.send([0x3B, Math.max(1, Math.round((b.maxAmmo || 10) * .1))]); } },
-    { k: "Built-in sound", how: "You should hear a sound straight from the blaster.", label: "Play a sound", run: async () => { await setFiring(true); me()?.send([0x4E, soundIdx, 1]); } },
+    { k: "Built-in sound", how: "You should hear a sound straight from the blaster.", label: "Play a sound", run: async () => { await setFiring(true); me()?.send([0x4E, 34, 1]); } },
     { k: "Phone sound", how: "A sound should play from THIS phone, not the blaster.", label: "Play phone sound", run: () => gun("ray") },
   ];
   const found = store.get("lab", {});
   for (let i = 0; i < 8; i++) delete found[`Light ${i}`];   // old yes/no answers that never recorded the color
   const soundNotes = store.get("soundnotes", {});   // { index: "what it is" }, built up by listening
-  const soundRoles = store.get("soundroles", {});    // { machine: index, charge: index, ... } — which built-in sound each weapon plays
-  const ROLE_LABELS = { machine: "Machine gun", charge: "Charge blast", sweep: "Shotgun sweep", blast: "Area blast", grenade: "Grenade" };
+  const soundName = i => PHONE_SOUNDS[i] ?? `${soundNotes[i] ?? SOUND_LABELS[i]} (${i})`;
   const me = () => blasters[hand];
   const save = () => store.set("lab", found);
   const mark = k => /^(no|nothing)$/i.test(found[k]) ? " ✕" : found[k] ? " ✓" : "";
@@ -112,35 +120,17 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     const b = me(), btn = (k, label, extra = "") => `<button class="quiet" data-try="${k}" data-label="${label}" ${b?.up ? "" : "disabled"} ${extra}>${label}${mark(label)}</button>`;
     const spares = blasters.filter(x => x.up && x !== b).length;   // connected blasters that can be propped up as targets
     el.innerHTML = `<div class="row"><h2>Blaster Lab</h2><button class="quiet" data-do="leave">Back to lobby</button></div>
-      ${blasters.length ? `<div class="row"><label>Blaster in your hand <select data-pick="hand">${blasters.map((x, i) => `<option value="${i}" ${i === hand ? "selected" : ""}>${esc(x.name)}${x.up ? "" : " (not connected)"}</option>`).join("")}</select></label>
+      ${blasters.length ? `<div class="row"><label>Blaster in your hand <select data-pick="hand" ${busy ? "disabled" : ""}>${blasters.map((x, i) => `<option value="${i}" ${i === hand ? "selected" : ""}>${esc(x.name)}${x.up ? "" : " (not connected)"}</option>`).join("")}</select></label>
       <button data-do="fire" ${busy ? "disabled" : ""}>${busy ? "Setting up…" : firing ? "Turn shooting off" : "Turn shooting on"}</button></div>` : `<p class="note">Go back to the lobby and add a blaster first.</p>`}
       <div class="labbox"><p class="help">What the blasters are saying</p><ul id="lablog" class="feed"></ul></div>
       <div id="ask" class="note" role="status" hidden></div>
-      <h2>Sound console</h2>
+      ${b ? `<h2>Gun sound</h2>
       <div class="bay">
-        <div class="whead">Audition a built-in sound — turn shooting on first <b>· ~47 real sounds, higher numbers repeat</b></div>
-        <div class="readlrg">
-          <button class="step" data-do="sdn" aria-label="Lower number">−</button>
-          <div class="snum"><div class="k">Sound</div><input class="v" data-pick="sidx" value="${soundIdx}" inputmode="numeric" maxlength="3" aria-label="Sound number — type to jump"><div class="lbl">${esc(soundNotes[soundIdx] ?? (soundLabel(soundIdx) || "— untagged —"))}</div></div>
-          <button class="step" data-do="sup" aria-label="Higher number">＋</button>
-        </div>
+        <label class="gsnd">What ${esc(b.name)}'s blaster plays when it fires <select data-pick="gunsound"><option value="">Its own sound</option>${SOUND_GROUPS.map(([g, ids]) => `<optgroup label="${g}">${ids.map(i => `<option value="${i}" ${String(i) === b.sound ? "selected" : ""}>${esc(soundName(i))}</option>`).join("")}</optgroup>`).join("")}</select></label>
         <div class="wave" id="labwave">${"<i></i>".repeat(13)}</div>
-        <div class="actrow"><button class="hbtn" data-do="splay" ${b?.up ? "" : "disabled"}>▶ Play ${soundIdx}</button><button class="hbtn pri" data-do="sburst" ${b?.up ? "" : "disabled"}>${bursting ? "■ Stop" : `≋ String ${soundIdx}`}</button></div>
-        <div class="gaprow">Cut length <input type="range" data-pick="bgap" min="40" max="600" step="10" value="${burstGap}"> <b>${burstGap} ms</b> · Hold <select data-pick="bsecs">${[1, 2, 3, 5].map(n => `<option value="${n}" ${n === burstSecs ? "selected" : ""}>${n}s</option>`).join("")}</select></div>
-        <p class="help">Short cut = a fast rattle (just the attack); long = slow pulses, chugs, booms. The blaster always plays from a clip's start, so this trims the end, not the beginning.</p>
-        <input type="text" class="labnote" data-pick="snote" placeholder="${esc(soundLabel(soundIdx) || "What is this sound? e.g. machine gun")}" value="${esc(soundNotes[soundIdx] || "")}">
-      </div>
-      <div class="bay">
-        <div class="whead">Hodge-podge — chain different sounds into one looped effect</div>
-        <div class="wchips">${seq.length ? `<span class="pill">${seq.join(" · ")}</span>` : `<span class="help" style="align-self:center">chain is empty — set the number above and add</span>`}</div>
-        <div class="actrow"><button class="hbtn" data-do="seqadd">＋ Add ${soundIdx}</button>${seq.length ? `<button class="hbtn" data-do="seqclear">Clear</button><button class="hbtn pri" data-do="seqplay" ${b?.up && !bursting ? "" : "disabled"}>▶ Play chain</button>` : ""}</div>
-      </div>
-      <div class="bay">
-        <div class="whead">Each weapon's sound — set what it fires when you shoot</div>
-        <div class="warms">${Object.entries(ROLE_LABELS).map(([k, n]) => { const v = soundRoles[k] ?? DEFAULT_SOUNDS[k]; const off = soundRoles[k] != null && soundRoles[k] !== DEFAULT_SOUNDS[k]; return `<div class="warm"><span class="wname">${n}${off ? ` <span class="warmchg">changed</span>` : ""}</span><button class="step" data-rdn="${k}" aria-label="Lower ${n} sound">−</button><input class="v" data-rpick="${k}" value="${v}" inputmode="numeric" maxlength="3" aria-label="${n} sound number"><button class="step" data-rup="${k}" aria-label="Higher ${n} sound">＋</button><button class="hbtn" data-rtest="${k}" ${b?.up ? "" : "disabled"} aria-label="Test ${n}">▶</button></div>`; }).join("")}</div>
-        <div class="actrow"><button class="hbtn" data-do="rreset">↺ Reset to factory sounds</button></div>
-        <p class="help">Each weapon plays its own built-in sound — no hardware change. Set each one on its own; changing one never touches the others. Factory: machine gun 34, charge 37, sweep 35, area 23, grenade 33.</p>
-      </div>
+        <button class="hbtn pri" data-do="hear" ${b.up && b.sound !== "" ? "" : "disabled"}>▶ Hear it</button>
+        <p class="help">Pick one and it plays. It's saved for this blaster and used in every game.</p>
+      </div>` : ""}
       <h2>Guided test — one at a time</h2>
       ${wstep < 0 ? `<p class="help">Switch the blaster on with the trigger held, add it in the lobby, then run these one by one. Each step: tap the button, look at the blaster, tap Worked or Nope.</p>
         <div class="row"><button data-do="wstart" ${b?.up ? "" : "disabled"}>${b?.up ? "Start guided test" : "Connect a blaster first"}</button></div>`
@@ -157,10 +147,6 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
       <h2>Which light is which?</h2><p class="help">Look at the back of the blaster, facing you. The plus sign is health and the lightning bolt is ammo. Both should go from green to red as they run down. Each button turns shooting on, sets one of them, then asks what you see.</p>
       <div class="row">${LEVELS.map(([n]) => btn(`hp:${n}`, `Health ${n}`)).join("")}</div>
       <div class="row">${LEVELS.map(([n]) => btn(`ammo:${n}`, `Ammo ${n}`)).join("")}</div>
-      <h2>Sound packs</h2><p class="help">The blaster has 5 built-in sound sets. Tap one, pull the trigger to hear it, and if it's got a feel to it (deep, zappy, silly) jot that down. These can't be added to, but we can play any sound we like from the phone instead — see "Your own gun sound" below. Your blaster came in on pack ${b?.pack ?? "?"}; tap that number again when you finish.</p>
-      <div class="row">${[0, 1, 2, 3, 4].map(i => btn(`pack:${i}`, `Pack ${i}`)).join("")}</div>
-      <h2>Your own gun sound</h2><p class="help">Silences the blaster and plays the shot from this phone. Needs shooting on.</p>
-      <div class="row"><label>Sound <select data-pick="noise">${[["", "Blaster's own"], ["ray", "Ray gun"], ["shotgun", "Shotgun"], ["quack", "Quack"]].map(([v, n]) => `<option value="${v}" ${v === noise ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
       <h2>Pick a game with the blaster</h2><p class="help">Set up a round without looking at the screen. Tap Start, then use the blaster in your hand: pull the TRIGGER to flip to the next game, and pause about 3 seconds (or press reload) to choose it. The phone reads each one out loud — the blaster can't say names, so you need to hear the phone.</p>
       <div class="row"><button data-do="remote" ${me()?.up ? "" : "disabled"}>${remote ? "Stop" : "Start picking"}</button>${remote ? `<span class="pill" id="rpick">${esc(PICKLIST[pick])}</span>` : ""}</div>
       <h2>Power-ups</h2><p id="pow" class="callout" role="status">${power ? esc(power.text(Date.now())) : ""}</p>
@@ -180,12 +166,12 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
   const report = () => {
     const base = Object.entries(found).map(([k, v]) => `${k}: ${v}`);
     const notes = Object.entries(soundNotes).sort((a, b) => a[0] - b[0]).map(([i, v]) => `Sound ${i}: ${v}`);
-    const roles = Object.entries(soundRoles).map(([k, i]) => `${ROLE_LABELS[k]} sound = ${i}`);
-    return [...base, ...notes, ...roles].join("\n") || "Nothing yet. Try a button above.";
+    return [...base, ...notes].join("\n") || "Nothing yet. Try a button above.";
   };
   const drawLog = () => { const l = $("#lablog"); if (l) l.innerHTML = log.map(x => `<li>${esc(x)}</li>`).join("") || "<li>Pull a trigger to check the connection.</li>"; };
   function drawAsk() {
     const a = $("#ask"); if (!a) return; a.hidden = !pending; if (!pending) return;
+    a.style.top = `${(document.querySelector("header")?.offsetHeight ?? 0) + 8}px`;   // stick below the page header, not behind it
     const color = /^(Flash|Health|Ammo)/.test(pending);
     const opts = color ? ["Green", "Yellow", "Red", "Blue", "Violet", "Other"] : ["Yes"];
     a.innerHTML = `<div class="row"><p style="flex:1"><b>${esc(pending)}</b>: ${color ? "what color?" : "did it do anything?"} <span class="help">Tap one, or skip.</span></p><button class="quiet askx" data-do="skip" aria-label="Skip">✕</button></div>
@@ -195,14 +181,18 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
   const labPulse = ms => { const w = $("#labwave"); if (!w) return; w.classList.add("play"); clearTimeout(labPulse.t); labPulse.t = setTimeout(() => w?.classList.remove("play"), ms); };   // bounce the equalizer while a sound plays
 
   // ---------- blasters ----------
-  async function setFiring(on) {
-    if (busy || on === firing) return;
+  async function setFiring(on, all = false) {   // all: also arm the other blasters, for tests that need targets
+    if (busy) return;
+    all ||= !!power;
+    const want = on ? blasters.filter(b => b.up && (all || b === me())) : [];
+    const start = want.filter(b => !live.has(b)), stop = blasters.filter(b => b.up && !want.includes(b) && (live.has(b) || (!on && firing)));
+    if (on === firing && !start.length && !stop.length) return;
+    busy = true;   // before finish(), which would otherwise re-arm the blaster
     if (!on) power?.finish();
-    busy = true; render();
-    await Promise.all(blasters.filter(b => b.up).map(async b => {
-      if (!on) return b.stop();
-      await b.setup({ pid: blasters.indexOf(b) + 1, team: 2, lives: 255, secs: 3600, cooldown: 1, others: [] }); await b.start();
-    }));
+    render();
+    await Promise.all([...stop.map(b => { live.delete(b); return b.stop(); }), ...start.map(async b => {
+      await b.setup({ pid: blasters.indexOf(b) + 1, team: 2, lives: 255, secs: 3600, cooldown: 1, others: [] }); await b.start(); live.add(b);
+    })]);
     firing = on; busy = false; render();
   }
   async function attempt(k, label) {
@@ -221,14 +211,14 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     const b = me(), name = POWERS[kind].name;
     if (!b?.attr || power) return;
     pending = null;
-    await setFiring(true);
+    await setFiring(true, true);
     if (power || !firing) return;
     if (restart) await b.stop();
-    power = new Power(kind, b, blasters, store.get("labsecs", 15), Date.now(), { say, sound: k => soundRoles[k] ?? DEFAULT_SOUNDS[k], send: (x, bytes) => {
+    power = new Power(kind, b, blasters, store.get("labsecs", 15), Date.now(), { say, sound: k => DEFAULT_SOUNDS[k], send: (x, bytes) => {
       x.send(bytes);
       if (bytes[0] === 0x36 && x.boosted) x.ask([0x35]).then(a => { const ok = a && bytes.slice(1, 8).every((v, i) => a[i + 1] === v); found[`${name} settings`] = ok ? "accepted" : a ? "refused" : "no answer"; tell(`${x.name}: new settings ${found[`${name} settings`]}`); save(); });
       if (bytes[0] === 0x36 && restart) x.stop().then(() => x.start());
-    }, end: text => { clearInterval(powTimer); power = null; found[name] = text; pending = `${name} (felt different)`; save(); beep(400, 300); render(); } });
+    }, end: text => { clearInterval(powTimer); power = null; found[name] = text; pending = `${name} (felt different)`; save(); beep(400, 300); render(); if (firing) setFiring(true); } });
     if (restart && !b.boosted) await b.start();
     powTimer = setInterval(() => { power?.tick(Date.now()); const p = $("#pow"); if (p && power) p.textContent = power.text(Date.now()); }, 100);
     render();
@@ -256,7 +246,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     const lane = targets.indexOf(b);
     if (c === 0x32 && firing) {
       if (d[2] <= 3 && !power) b.send([0x3B, b.maxAmmo]);
-      if (noise && b === me()) gun(noise);
+      if (power?.b !== b) b.playSound(gun);
       if (b === me()) { shots.shot(b.pid, t); if (duck && !targets.length && duck.hit(0, t)) struck(); }
     }
     if (c === 0x30 && lane >= 0) {
@@ -272,7 +262,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     hand = Math.max(0, hand);
     const spare = blasters.filter(b => b.up && b !== me());
     targets = spare.slice(0, kind === "beam" ? 1 : wantLanes);
-    await setFiring(false); await setFiring(true);
+    await setFiring(false); await setFiring(true, true);
     shots = new Shots(); last = ""; pending = null; clearInterval(timer);
     if (kind === "beam") { beam = new BeamTest(); duck = null; call(); } else { duck = new DuckRound(Math.max(1, targets.length), Date.now()); beam = null; tally = { shots: 0, both: 0, wrong: 0 }; }
     scr.hidden = false; drawRange(); timer = setInterval(tick, 100);
@@ -315,11 +305,11 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
   }
 
   document.addEventListener("click", async e => {
-    const t = e.target.closest("[data-try],[data-do],[data-pow],[data-ans],[data-role]"); if (!t || !(el.contains(t) || scr.contains(t))) return;
+    const t = e.target.closest("[data-try],[data-do],[data-pow],[data-ans]"); if (!t || !(el.contains(t) || scr.contains(t))) return;
     if (t.dataset.pow) return empower(t.dataset.pow);
     if (t.dataset.try) return attempt(t.dataset.try, t.dataset.label);
     const d = t.dataset.do;
-    if (d === "leave") { clearTimeout(pickTimer); remote = false; await setFiring(false); setNoise(""); el.innerHTML = ""; return leave(); }
+    if (d === "leave") { clearTimeout(pickTimer); remote = false; await setFiring(false); el.innerHTML = ""; return leave(); }
     if (d === "shut") return shut();
     if (d === "fire") return setFiring(!firing);
     if (d === "beam" || d === "duck") { t.disabled = true; return open(d); }
@@ -330,48 +320,18 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     if (d === "wback") { wstep = Math.max(0, wstep - 1); return render(); }
     if (d === "remote") { remote = !remote; pick = 0; clearTimeout(pickTimer); if (remote) say(`Pull the trigger to flip games, then pause to choose. ${PICKLIST[0]}`); return render(); }
     if (d === "flash") return flashColor();
-    if (d === "sdn") { soundIdx = Math.max(0, soundIdx - 1); return render(); }
-    if (d === "sup") { soundIdx = Math.min(255, soundIdx + 1); return render(); }
-    if (d === "splay") { await setFiring(true); me()?.send([0x4E, soundIdx, 1]); tell(`Played sound ${soundIdx} — listen`); labPulse(700); return; }
-    if (d === "sburst") { if (bursting) { bursting = false; return render(); } await setFiring(true); return burst(); }
-    if (d === "seqadd") { seq.push(soundIdx); tell(`Chain: ${seq.join(" · ")}`); return render(); }
-    if (d === "seqclear") { seq = []; return render(); }
-    if (d === "seqplay") { if (bursting) { bursting = false; return render(); } await setFiring(true); return playSeq(); }
-    if (t.dataset.rup || t.dataset.rdn) {   // nudge ONE weapon's sound up/down — never touches the others
-      const k = t.dataset.rup || t.dataset.rdn, cur = soundRoles[k] ?? DEFAULT_SOUNDS[k];
-      soundRoles[k] = Math.min(255, Math.max(0, cur + (t.dataset.rup ? 1 : -1))); store.set("soundroles", soundRoles);
-      render(); await setFiring(true); labPulse(1500); preview(soundRoles[k]); return;
-    }
-    if (t.dataset.rtest) {   // hear just this weapon's current sound
-      const k = t.dataset.rtest, v = soundRoles[k] ?? DEFAULT_SOUNDS[k];
-      await setFiring(true); me()?.send([0x4E, v, 1]); tell(`${ROLE_LABELS[k]} = sound ${v}`); labPulse(700); return;
-    }
-    if (d === "rreset") { for (const kk in soundRoles) delete soundRoles[kk]; store.set("soundroles", soundRoles); tell("Weapons reset to their factory sounds"); return render(); }
+    if (d === "hear") return hear();
     if (t.dataset.ans) { found[pending] = t.dataset.ans; pending = null; save(); return render(); }
     if (d === "skip") pending = null;
     if (d === "clear") { for (const k in found) delete found[k]; save(); }
     if (d === "copy") { const o = $("#labout"); o.select(); try { await navigator.clipboard.writeText(o.value); } catch { document.execCommand("copy"); } t.textContent = "Copied"; return; }
     render();
   });
-  function setNoise(v) { noise = v; for (const b of blasters) b.setVolume(v ? 0 : store.get("volume", 31)); }
-  async function playSeq() {   // loop a hand-built chain of sounds, each cut to the same length, to hodge-podge a new effect
-    const b = me(); if (!b?.up || bursting || !seq.length) return;
-    bursting = true; tell(`Playing chain ${seq.join(" · ")} for ${burstSecs}s`); render(); labPulse(burstSecs * 1000);
-    const end = Date.now() + burstSecs * 1000;
-    for (let i = 0; Date.now() < end && bursting && b.up; i++) { b.send([0x4E, seq[i % seq.length], 1]); await sleep(burstGap); }
-    bursting = false; render();
-  }
-  async function burst() {   // string one built-in sound rapidly from the phone to fake a long, sustained noise (e.g. a steady machine gun)
-    const b = me(); if (!b?.up || bursting) return;
-    bursting = true; tell(`Stringing sound ${soundIdx} (${burstGap} ms gap) for ${burstSecs}s`); render(); labPulse(burstSecs * 1000);
-    const end = Date.now() + burstSecs * 1000;
-    while (Date.now() < end && bursting && b.up) { b.send([0x4E, soundIdx, 1]); await sleep(burstGap); }
-    bursting = false; render();
-  }
-  async function preview(idx) {   // briefly string one sound so you hear it right when you assign it to a weapon
-    const b = me(); if (!b?.up) return;
-    const end = Date.now() + 1500;
-    while (Date.now() < end && b.up) { b.send([0x4E, idx, 1]); await sleep(burstGap); }
+  async function hear() {
+    const b = me(); if (!b?.up || b.sound === "") return;
+    pending = null; drawAsk();
+    await setFiring(true);
+    b.playSound(gun); tell(`${b.name}: ${soundName(b.sound)}`); labPulse(900);
   }
   async function flashColor() {   // blink a color on and off by toggling team color (a confirmed command), from the phone
     const b = me(); if (!b?.up || flashing) return;
@@ -383,14 +343,8 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
   }
   el.addEventListener("change", e => {
     const k = e.target.dataset.pick, v = e.target.value;
-    const rk = e.target.dataset.rpick;   // typed a number straight into one weapon's box
-    if (rk) { soundRoles[rk] = Math.min(255, Math.max(0, parseInt(v, 10) || 0)); store.set("soundroles", soundRoles); return render(); }
-    if (k === "hand") { hand = +v; render(); }
-    if (k === "sidx") { soundIdx = Math.min(255, Math.max(0, parseInt(v, 10) || 0)); render(); }   // type a number to jump straight to a sound
-    if (k === "snote") { const s = v.trim(); if (s) soundNotes[soundIdx] = s; else delete soundNotes[soundIdx]; store.set("soundnotes", soundNotes); render(); }
-    if (k === "noise") { setNoise(v); if (v) gun(v); }
-    if (k === "bsecs") burstSecs = +v;
-    if (k === "bgap") { burstGap = Math.min(600, Math.max(40, +v || 110)); render(); }
+    if (k === "hand") { hand = +v; render(); if (firing) setFiring(true); }   // arms the new one and stands the old one down
+    if (k === "gunsound" && me()) { me().setSound(v); keep(me()); render(); hear(); }
     if (k === "flashcol") flashCol = +v;
     if (k === "flashn") flashN = Math.min(10, Math.max(1, +v || 3));
     if (k === "lanes") wantLanes = +v;
@@ -399,5 +353,5 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     if (k === "restart") restart = !!v;
     if (k === "mode") store.set("labmode", v);
   });
-  return { open() { firing = false; render(); if (blasters.some(b => b.up)) setFiring(true); }, heard, linked: b => { if (b.up && b.boosted && power?.b !== b) { b.boosted = false; b.send(settings(b.attr)); } if (scr.hidden && !busy) render(); }, get shooter() { return me(); }, get holding() { return power?.stage === "charging"; } };
+  return { open() { firing = false; live.clear(); if (!me()?.up) hand = Math.max(0, blasters.findIndex(b => b.up)); render(); if (me()?.up) setFiring(true); }, heard, linked: b => { if (b.up && b.boosted && power?.b !== b) { b.boosted = false; b.send(settings(b.attr)); } if (!b.up) live.delete(b); else if (firing && b === me()) setFiring(true, !scr.hidden); if (scr.hidden && !busy) render(); }, get shooter() { return me(); }, get holding() { return power?.stage === "charging"; } };
 }

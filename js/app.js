@@ -1,9 +1,32 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=26";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=26";
-import { makeLab } from "./lab.js?v=26";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=26";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=27";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=27";
+import { makeLab } from "./lab.js?v=27";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=27";
 
 const $ = id => document.getElementById(id);
+
+// Mission grid look: an icon + colour per mode, grouped by how much they lean on the phone's Bluetooth link.
+const MI = {
+  cross:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
+  flags:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4M5 4h9l-2 3 2 3H5"/><path d="M19 21V9M19 9h-5"/></svg>',
+  skull:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a8 8 0 0 0-5 14v3h10v-3a8 8 0 0 0-5-14z"/><circle cx="9" cy="11" r="1.6" fill="currentColor"/><circle cx="15" cy="11" r="1.6" fill="currentColor"/></svg>',
+  bio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 9V3M9.5 13.5 4 17M14.5 13.5 20 17"/></svg>',
+  crown:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg>',
+  tag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 12 12 3h8v8l-9 9z"/><circle cx="16" cy="8" r="1.6" fill="currentColor"/></svg>',
+  shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 20 5v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>',
+  bolt:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
+  boss:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7l3-3 2 3h6l2-3 3 3-2 4 2 3-4 4H8l-4-4 2-3z"/><circle cx="9.5" cy="11" r="1.4" fill="currentColor"/><circle cx="14.5" cy="11" r="1.4" fill="currentColor"/></svg>',
+  target:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
+  bomb:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="11" cy="15" r="6"/><path d="M15 9l3-3M18 6l1 1M18 6l-1-1"/></svg>',
+};
+const MC = { lms:["c0","skull"], telim:["c1","flags"], ffa:["orange","cross"], team:["c1","flags"], boss:["c0","boss"], race:["c3","tag"],
+  test:["dim","cross"], target:["c2","target"], draw:["c3","bolt"],
+  western:["orange","bolt"], tag:["solo","tag"], zombies:["c2","bio"], king:["c3","crown"], vip:["c1","shield"], contracts:["orange","target"], potato:["c0","bomb"] };
+const TIERS = [
+  ["Battles · work at a distance", ["lms", "telim", "ffa", "team", "boss", "race"]],
+  ["Solo & practice", ["test", "target", "draw"]],
+  ["Live · keep the phone within ~30 ft", ["western", "tag", "zombies", "king", "vip", "contracts", "potato"]],
+];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const clock = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
@@ -210,7 +233,11 @@ function host() {
         <button class="quiet" data-drop="${i}">Remove</button></li>`).join("") || `<li class="empty">No blasters yet. Add yours, or add a few bots to try it out.</li>`;
     $("shuffle").hidden = !(m.teams && blasters.length > 1) && !(m.max && blasters.length > m.max);
     $("shuffle").textContent = m.max ? "Pick a random pair" : "Shuffle teams";
-    $("modes").innerHTML = Object.entries(MODES).map(([id, x]) => `<button data-mode="${id}" aria-pressed="${id === modeId}"><b>${x.name}</b><span>${x.tag}</span><small>${x.min}+ ${x.unit ?? (x.min > 1 ? "players" : "player")}</small></button>`).join("");
+    const card = id => { const x = MODES[id]; if (!x) return ""; const [c, ic] = MC[id] || ["orange", "cross"];
+      return `<button data-mode="${id}" aria-pressed="${id === modeId}" style="--c:var(--${c})"><span class="mi">${MI[ic] || MI.cross}</span>${x.live ? '<span class="rng">◎ in range</span>' : ""}<b>${x.name}</b><span>${x.tag}</span><small>${x.min}+ ${x.unit ?? (x.min > 1 ? "players" : "player")}</small></button>`; };
+    const shown = new Set(TIERS.flatMap(([, ids]) => ids));
+    $("modes").innerHTML = TIERS.map(([label, ids]) => `<div class="tier" style="grid-column:1/-1">${label}</div>` + ids.map(card).join("")).join("")
+      + Object.keys(MODES).filter(id => !shown.has(id)).map(card).join("");
     $("how").textContent = m.how + (m.live ? " Stay within Bluetooth range of the phone." : "");
     const f = (k, l, min, max) => `<label>${l}<input type="number" data-set="${k}" value="${s[k]}" min="${min}" max="${max}"></label>`;
     if (!$("settings").contains(document.activeElement))

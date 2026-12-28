@@ -15,10 +15,12 @@ export const chooseBlaster = showAll => navigator.bluetooth.requestDevice(showAl
   ? { acceptAllDevices: true, optionalServices: [SVC] }
   : { filters: [{ services: [SVC] }, { namePrefix: "Nerf" }], optionalServices: [SVC] });
 
+export const PHONE_SOUNDS = { ray: "Ray gun", shotgun: "Shotgun", quack: "Quack" };   // made by us, not from Nerf's app
+
 export class Blaster {
   constructor(dev, on) {   // on: { report(b, bytes), link(b, up) }
     Object.assign(this, { dev, on, id: dev?.id, up: false, want: true, q: Promise.resolve(), waiters: [],
-      type: null, maxHP: 10, maxAmmo: 10, battery: null, volume: 31, sound: "", pid: 0, base: {}, seen: {} });
+      type: null, maxHP: 10, maxAmmo: 10, battery: null, volume: 31, sound: "", phone: "", pid: 0, base: {}, seen: {} });
     this.onValue = e => { const v = e.target.value; this.receive(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice()); };
     dev?.addEventListener("gattserverdisconnected", () => {
       if (!this.up) return;
@@ -77,8 +79,10 @@ export class Blaster {
     const b = await this.ask([0x51]);
     if (b) { const [lo, hi] = BATTERY[this.type] ?? BATTERY[0]; this.battery = Math.round(100 * Math.min(1, Math.max(0, (((b[1] << 8) | b[2]) - lo) / (hi - lo)))); }
   }
-  setVolume(v) { this.volume = v; return this.send([0x5B, v]); }
-  playSound() {   // the chosen gun sound ("" = its own), on every shot and for the Lab's preview
+  setVolume(v) { this.volume = v; return this.send([0x5B, this.phone ? 0 : v]); }   // a phone sound replaces the blaster's, so mute it
+  setPhone(v) { this.phone = v; return this.setVolume(this.volume); }
+  playSound(phone) {   // on every shot and for the Lab's preview: the phone sound if there is one, else the chosen gun sound ("" = its own)
+    if (this.phone) return phone(this.phone);
     if (this.sound !== "") return this.send([0x4E, +this.sound, 1]);   // the 1 cuts off whatever the blaster is already playing
   }
   setTeam(t) { return this.send([0x3D, t]); }

@@ -1,7 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=36";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=36";
-import { makeLab } from "./lab.js?v=36";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=36";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=37";
+import { Blaster, Bot, chooseBlaster, hasBluetooth, PHONE_SOUNDS } from "./blaster.js?v=37";
+import { makeLab } from "./lab.js?v=37";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=37";
 
 const $ = id => document.getElementById(id);
 
@@ -227,7 +227,7 @@ function host() {
         else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; }
         else if (c === 0x52) { const now = Date.now(); if (p.nades > 0 && b.lastReload && now - b.lastReload < 700) { b.lastReload = 0; throwNade(b, p); } else b.lastReload = now; }
       }
-      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { b.playSound(); p.shots++; game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
+      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { b.playSound(gun); p.shots++; game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
       else if (c === 0x31) p.ammo = d[1];
     },
     async link(b, up) {
@@ -253,7 +253,7 @@ function host() {
     const saved = store.get("b:" + b.id, {});
     b.name = saved.name || (b.bot ? `Bot ${blasters.filter(x => x.bot).length + 1}` : `Player ${blasters.length + 1}`);
     b.team = saved.team ?? blasters.length % 2;
-    b.power = saved.power ?? 0; b.sound = /^\d+$/.test(saved.sound) ? saved.sound : "";
+    b.power = saved.power ?? 0; b.sound = /^\d+$/.test(saved.sound) ? saved.sound : ""; b.phone = PHONE_SOUNDS[saved.phone] ? saved.phone : "";
     b.volume = store.get("volume", 31);
     blasters.push(b); lobby();
   }
@@ -416,7 +416,7 @@ function host() {
     const n = Math.max(2, new Set(blasters.map(b => b.team)).size), mixed = blasters.map(b => [Math.random(), b]).sort((a, b) => a[0] - b[0]);
     mixed.forEach(([, b], i) => { b.team = i % n; keep(b); }); lobby();
   };
-  const keep = b => { if (!b.bot) store.set("b:" + b.id, { name: b.name, team: b.team, power: b.power || 0, sound: b.sound }); };
+  const keep = b => { if (!b.bot) store.set("b:" + b.id, { name: b.name, team: b.team, power: b.power || 0, sound: b.sound, phone: b.phone }); };
   document.addEventListener("click", async e => {
     const t = e.target.closest("[data-mode],[data-drop],[data-rejoin]"); if (!t) return;
     if (t.dataset.mode) { modeId = t.dataset.mode; store.set("mode", modeId); }

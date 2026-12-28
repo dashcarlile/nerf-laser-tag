@@ -31,11 +31,10 @@ export const MODES = {
   test: { name: "Test Fire", tag: "Check a blaster on your own", min: 1, mins: 5, test: true,
     how: "No scoring. Pull the trigger and each shot shows up on the scoreboard. With two blasters you can check hits too.",
     winner: g => ({ title: "Test finished", ids: g.players.map(p => p.id) }) },
-  target: { name: "Target Practice", tag: "Solo: shoot a propped-up blaster", min: 2, unit: "blasters", mins: 1, cooldown: 1, solo: true,
-    how: "One person, two or more blasters. The first blaster in the list is yours. Prop the others up as targets with the red dome facing you. Each hit is 10 points, and knocking a target out is 25 more. It pops back up a few seconds later.",
+  target: { name: "Target Practice", tag: "Solo: shoot a propped-up blaster", min: 2, unit: "blasters", mins: 1, cooldown: 1, solo: true, topUp: true,   // topUp: health is refilled after every hit, so nobody goes down
+    how: "One person, two or more blasters. The first blaster in the list is yours. Prop the others up as targets with the red dome facing you. Each hit is 10 points. Targets never run out of health, so keep shooting.",
     setup(g) { g.players.forEach((p, i) => g.role(p, i ? "Target" : "Shooter", i ? BLUE : RED)); },
     hit(g, s) { if (s.role === "Shooter") g.add(s, 10); },
-    kill(g, s) { if (s?.role === "Shooter") g.add(s, 25); },
     winner(g) { const s = g.players[0]; return { title: `${s.name} scored ${s.score}`, ids: [s.id] }; } },
   draw: { name: "Quick Draw", tag: "Solo: how fast can you fire?", min: 1, mins: 5, rounds: 5, solo: true,
     how: "Works with one blaster. Wait for the beep and FIRE!, then shoot as fast as you can. Five rounds, and faster shots score more. Shooting early costs 10. It times your trigger, not your aim.",

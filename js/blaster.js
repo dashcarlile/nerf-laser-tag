@@ -17,10 +17,19 @@ export const chooseBlaster = showAll => navigator.bluetooth.requestDevice(showAl
 
 export const PHONE_SOUNDS = { ray: "Ray gun", shotgun: "Shotgun", quack: "Quack" };   // made by us, not from Nerf's app
 
+// Blasters this browser was already allowed to use, or null if it doesn't keep track
+export const knownBlasters = async () => navigator.bluetooth?.getDevices ? navigator.bluetooth.getDevices() : null;
+export const nearby = (dev, ms = 10000) => new Promise((yes, no) => {   // some browsers can only connect once they have heard from the blaster
+  if (!dev.watchAdvertisements) return no(new Error("Not found"));
+  const stop = new AbortController(), t = setTimeout(() => { stop.abort(); no(new Error("Not found")); }, ms);
+  dev.addEventListener("advertisementreceived", () => { clearTimeout(t); stop.abort(); yes(); }, { once: true });
+  dev.watchAdvertisements({ signal: stop.signal }).catch(e => { clearTimeout(t); no(e); });
+});
+
 export class Blaster {
   constructor(dev, on) {   // on: { report(b, bytes), link(b, up) }
     Object.assign(this, { dev, on, id: dev?.id, up: false, want: true, q: Promise.resolve(), waiters: [],
-      type: null, maxHP: 10, maxAmmo: 10, battery: null, volume: 31, sound: "", phone: "", pid: 0, base: {}, seen: {} });
+      type: null, maxHP: 10, maxAmmo: 10, battery: null, volume: 31, sound: "", phone: "", gap: 0, holdEnd: 0, pid: 0, base: {}, seen: {} });
     this.onValue = e => { const v = e.target.value; this.receive(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice()); };
     dev?.addEventListener("gattserverdisconnected", () => {
       if (!this.up) return;
@@ -83,11 +92,31 @@ export class Blaster {
   setPhone(v) { this.phone = v; return this.setVolume(this.volume); }
   playSound(phone) {   // on every shot and for the Lab's preview: the phone sound if there is one, else the chosen gun sound ("" = its own)
     if (this.phone) return phone(this.phone);
-    if (this.sound !== "") return this.send([0x4E, +this.sound, 1]);   // the 1 cuts off whatever the blaster is already playing
+    if (this.sound === "") return;
+    if (this.gap) return this.hold(400);   // runs on while shots keep coming
+    return this.send([0x4E, +this.sound, 1]);   // the 1 cuts off whatever the blaster is already playing
+  }
+  async hold(ms) {   // restart the sound every `gap` ms, so a short one turns into one held noise
+    this.holdEnd = Math.max(this.holdEnd, Date.now() + ms);
+    if (this.holding) return;
+    this.holding = true;
+    while (this.up && Date.now() < this.holdEnd && this.gap && this.sound !== "" && !this.phone) {
+      await this.send([0x4E, +this.sound, 1]);   // sending takes 40 ms itself
+      await sleep(Math.max(0, this.gap - 40));
+    }
+    this.holding = false;
   }
   setTeam(t) { return this.send([0x3D, t]); }
-  stop() { return this.send([0x42]); }
-  start() { return this.send([0x41, 0, 0]); }
+  stop() { this.holdEnd = 0; return this.send([0x42]); }
+  quietStop() {   // muted long enough to swallow the end-of-game sound
+    this.send([0x5B, 0]); clearTimeout(this.hush);
+    this.hush = setTimeout(() => { this.hush = null; this.setVolume(this.volume); }, 4000);
+    return this.stop();
+  }
+  start() {
+    if (this.hush) { clearTimeout(this.hush); this.hush = null; this.setVolume(this.volume); }
+    return this.send([0x41, 0, 0]);
+  }
   async stats(pids) {   // hits taken from / tagged out by each player, counted since power-on
     const out = {};
     for (const p of pids) {

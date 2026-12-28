@@ -1,6 +1,7 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=37";
-import { PHONE_SOUNDS } from "./blaster.js?v=37";
+import { WHEN, WHO } from "./rules.js?v=38";
+import { POWERS, KINDS, Power, settings, cleanPower, DEFAULT_SOUNDS } from "./powers.js?v=38";
+import { PHONE_SOUNDS } from "./blaster.js?v=38";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -84,11 +85,12 @@ export const SOUND_GROUPS = [
   ["Spoken letters and numbers", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]],
 ];
 
-export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, modes = [] }) {
+export function makeLab({ blasters, store, esc, beep, gun, say, keep, reload, games = [], leave, modes = [] }) {
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
   let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", wantLanes = 1;
   let power = null, powTimer = 0, restart = false;
   let flashCol = 0, flashN = 3, flashing = false, wstep = -1;
+  let draft = null, powMsg = "", setMsg = "", sure = 0;   // the power-up being made, and messages beside the buttons
   const live = new Set();   // blasters switched into play. Normally just the one in your hand, so the others can't take stray hits
   let remote = false, pick = 0, pickTimer = 0;   // "pick a game with the blaster": trigger = next, pause (or reload) = choose
   const PICKLIST = modes.length ? modes : ["Free-for-All", "Team Battle", "Tag", "Zombie Outbreak"];
@@ -109,9 +111,30 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
   for (let i = 0; i < 8; i++) delete found[`Light ${i}`];   // old yes/no answers that never recorded the color
   const soundNotes = store.get("soundnotes", {});   // { index: "what it is" }, built up by listening
   const soundName = i => `${soundNotes[i] ?? SOUND_LABELS[i]} (${i})`;
+  const soundList = on => SOUND_GROUPS.map(([g, ids]) => `<optgroup label="${g}">${ids.map(i => `<option value="${i}" ${String(i) === String(on ?? "") ? "selected" : ""}>${esc(soundName(i))}</option>`).join("")}</optgroup>`).join("");
+  const mine = () => store.get("powerups", []);
+  const gameName = id => id === "any" ? "Any game" : games.find(([k]) => k === id)?.[1] ?? "A game that's gone";
+  const opts = (list, on) => list.map(([k, n]) => `<option value="${k}" ${String(k) === String(on) ? "selected" : ""}>${esc(n)}</option>`).join("");
+  const cutText = g => g >= 40 ? `${g} ms, repeats while firing` : "Off, plays the whole sound";
+  const slider = (attr, g, min) => `<label class="gsnd cut">Cut length: <b>${cutText(g)}</b> <input type="range" ${attr} min="${min}" max="600" step="10" value="${g}"></label>`;
+  const describe = x => `${KINDS[x.kind]}${x.kind === "charge" ? "" : `, ${x.secs} seconds`}. ${x.when === "tap" ? "Only when you give it, in any game." : `${gameName(x.game)}: ${WHEN[x.when].say(x.n)}${WHEN[x.when].timed ? `, goes to ${WHO[x.who].toLowerCase()}` : ""}.`}`;
+  function maker() {
+    if (!draft) return `<div class="row"><button data-do="pnew">＋ Make a power-up</button></div>`;
+    const x = draft, w = WHEN[x.when];
+    return `<div class="bay maker">
+      <label class="gsnd">Name <input type="text" data-d="name" maxlength="20" value="${esc(x.name)}" placeholder="e.g. Hornet"></label>
+      <label class="gsnd">What it does <select data-d="kind">${opts(Object.entries(KINDS), x.kind)}</select></label>
+      <label class="gsnd">Sound <select data-d="sound"><option value="">The usual one</option>${soundList(x.sound)}</select></label>
+      ${x.kind === "charge" ? "" : `${slider('data-d="gap"', x.gap ?? 90, 40)}<label class="gsnd">Seconds it lasts <input type="number" data-d="secs" min="3" max="60" value="${esc(x.secs)}"></label>`}
+      <label class="gsnd">Damage per hit <select data-d="dmg">${opts([[0, x.kind === "charge" ? "Usual (10)" : "The blaster's own"], ...Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1)])], x.dmg)}</select></label>
+      <label class="gsnd">When it kicks in <select data-d="when">${opts(Object.entries(WHEN).map(([k, v]) => [k, v.label]), x.when)}</select></label>
+      ${w.n ? `<label class="gsnd">${w.n[0]} <input type="number" data-d="n" min="${w.n[2]}" max="${w.n[3]}" value="${esc(x.n)}"></label><label class="gsnd">In which game <select data-d="game">${opts([["any", "Any game"], ...games], x.game)}</select></label>` : ""}
+      ${w.timed ? `<label class="gsnd">Who gets it <select data-d="who">${opts(Object.entries(WHO), x.who)}</select></label>` : ""}
+      <div class="row"><button data-do="psave">Save</button><button class="quiet" data-do="pcancel">Cancel</button></div></div>`;
+  }
   const me = () => blasters[hand];
   const save = () => store.set("lab", found);
-  const mark = k => /^(no|nothing)$/i.test(found[k]) ? " ✕" : found[k] ? " ✓" : "";
+  const mark = k => /^(no|nothing|no change)$/i.test(found[k]) ? " ✕" : found[k] ? " ✓" : "";
 
   // ---------- page ----------
   function render() {
@@ -125,10 +148,11 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
       <div id="ask" class="note" role="status" hidden></div>
       ${b ? `<h2>Gun sound</h2>
       <div class="bay">
-        <label class="gsnd">What ${esc(b.name)}'s blaster plays when it fires <select data-pick="gunsound"><option value="">Its own sound</option>${SOUND_GROUPS.map(([g, ids]) => `<optgroup label="${g}">${ids.map(i => `<option value="${i}" ${String(i) === b.sound ? "selected" : ""}>${esc(soundName(i))}</option>`).join("")}</optgroup>`).join("")}</select></label>
+        <label class="gsnd">What ${esc(b.name)}'s blaster plays when it fires <select data-pick="gunsound"><option value="">Its own sound</option>${soundList(b.sound)}</select></label>
+        ${slider('data-pick="cut"', b.gap, 30)}
         <div class="wave" id="labwave">${"<i></i>".repeat(13)}</div>
         <button class="hbtn pri" data-do="hear" ${b.up && b.sound !== "" && !b.phone ? "" : "disabled"}>▶ Hear it</button>
-        <p class="help">${b.phone ? `Muted right now: the phone is playing "${PHONE_SOUNDS[b.phone]}" instead. Set Phone sounds, at the bottom, to None.` : "Pick one and it plays. It's saved for this blaster and used in every game."}</p>
+        <p class="help">${b.phone ? `Muted right now: the phone is playing "${PHONE_SOUNDS[b.phone]}" instead. Set Phone sounds, at the bottom, to None.` : "Pick one and it plays. Slide Cut length right to turn it into a held sound: short is a fast rattle, long is slow pulses. Saved for this blaster and used in every game."}</p>
       </div>` : ""}
       <h2>Guided test — one at a time</h2>
       ${wstep < 0 ? `<p class="help">Switch the blaster on with the trigger held, add it in the lobby, then run these one by one. Each step: tap the button, look at the blaster, tap Worked or Nope.</p>
@@ -149,15 +173,22 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
       <h2>Pick a game with the blaster</h2><p class="help">Set up a round without looking at the screen. Tap Start, then use the blaster in your hand: pull the TRIGGER to flip to the next game, and pause about 3 seconds (or press reload) to choose it. The phone reads each one out loud — the blaster can't say names, so you need to hear the phone.</p>
       <div class="row"><button data-do="remote" ${me()?.up ? "" : "disabled"}>${remote ? "Stop" : "Start picking"}</button>${remote ? `<span class="pill" id="rpick">${esc(PICKLIST[pick])}</span>` : ""}</div>
       <h2>Power-ups</h2><p id="pow" class="callout" role="status">${power ? esc(power.text(Date.now())) : ""}</p>
-      <p class="help">Turns shooting on, gives the blaster in your hand new settings, then puts its own back. Switching the blaster off should clear them too. If one does nothing, change "Apply" and try again.</p>
-      <div class="row"><label>Seconds <input type="number" data-pick="secs" min="5" max="20" value="${store.get("labsecs", 15)}"></label><label>Apply <select data-pick="restart"><option value="">In the middle of play</option><option value="1" ${restart ? "selected" : ""}>With a quick restart</option></select></label></div>
-      <div id="powers">${Object.entries(POWERS).map(([k, p]) => `<div><button data-pow="${k}" ${b?.up && b.attr && !power && !busy ? "" : "disabled"}>${p.name}</button><p class="help">${p.help}</p></div>`).join("")}</div>
+      <p class="help">Tap one to try it on the blaster in your hand. In a game, the ones you make kick in by themselves when you said, and you can hand any of them out with "Give power-up" under the scoreboard. If one does nothing here, change "Apply" and try again.</p>
+      <div class="row"><label>Seconds (built-in ones) <input type="number" data-pick="secs" min="5" max="20" value="${store.get("labsecs", 15)}"></label><label>Apply <select data-pick="restart"><option value="">In the middle of play</option><option value="1" ${restart ? "selected" : ""}>With a quick restart</option></select></label></div>
+      <div id="powers">${Object.entries(POWERS).map(([k, p]) => `<div><button data-pow="${k}" ${b?.up && b.attr && !power && !busy ? "" : "disabled"}>${p.name}</button><p class="help">${p.help}${k === "blast" ? " Sound Lab only: real blasters ignored the phone's area hits when we tested." : ""}</p></div>`).join("")}${mine().map(x => `<div><button data-pow="${x.id}" ${b?.up && b.attr && !power && !busy ? "" : "disabled"}>${esc(x.name)}</button><p class="help">${esc(describe(x))}</p><div class="row"><button class="quiet" data-pedit="${x.id}">Edit</button><button class="quiet" data-pdel="${x.id}">Delete</button></div></div>`).join("")}</div>
+      ${powMsg ? `<p class="note" role="status">${esc(powMsg)}</p>` : ""}${maker()}
       <h2>How wide is the beam?</h2><p class="help">Prop another blaster up with its dome facing you. You shoot ${PER_STEP} times at the dome, then ${PER_STEP} times at each spot farther to the left.</p>
       <div class="row"><label>Distance in feet <input type="number" data-pick="dist" min="3" max="60" value="${store.get("labdist", 10)}"></label><label>Blaster switch <select data-pick="mode">${["Indoor", "Outdoor"].map(x => `<option ${x === store.get("labmode", "Indoor") ? "selected" : ""}>${x}</option>`).join("")}</select></label>
       <button data-do="beam" ${blasters.filter(x => x.up).length < 2 ? "disabled" : ""}>${blasters.filter(x => x.up).length < 2 ? "Needs 2 connected blasters" : "Start beam test"}</button></div>
       <h2>TV target (Duck Hunt)</h2><p class="help">Mirror this phone to your TV and turn it sideways. Prop a blaster under the screen where each duck shows, dome facing you, and add it in the lobby so it's connected. You hold one blaster and shoot; the propped ones are the targets. Shoot the ducks, not the farmer.</p>
       <p class="note">${spares === 0 ? "No target blaster connected, so this can only test your timing. Prop another blaster under the screen and add it in the lobby to aim for real." : spares === 1 ? "1 target connected: aim at one duck for real. Connect one more for a left and a right duck." : "Enough targets connected: prop one under the LEFT duck and one under the RIGHT, then aim at the correct side."}</p>
       <div class="row"><label>Ducks <select data-pick="lanes">${[1, 2].map(n => `<option value="${n}" ${n === wantLanes ? "selected" : ""} ${n === 2 && spares < 2 ? "disabled" : ""}>${n === 1 ? "1 duck" : "Left and right ducks (needs 2 targets)"}</option>`).join("")}</select></label><button data-do="duck" ${b?.up ? "" : "disabled"}>Start TV target</button></div>
+      <h2>Your settings</h2><p class="help">Everything saves by itself on this phone. Copy it to keep a backup or move it to another phone.</p>
+      <div class="row"><button class="quiet" data-do="undo" ${store.undoable ? "" : "disabled"}>↶ Undo${store.undoable ? `: ${esc(store.undoable)}` : ""}</button><button class="quiet" data-do="reset">${Date.now() - sure < 5000 ? "Tap again to reset" : "Reset to defaults"}</button></div>
+      <p class="help">Reset clears sounds, loadouts, volume and mission settings. It keeps names, teams, scores and the power-ups you made.</p>
+      <textarea id="setbox" rows="3" aria-label="Settings to copy or load" placeholder="Paste copied settings here, then tap Load"></textarea>
+      <div class="row"><button class="quiet" data-do="setcopy">Copy settings</button><button class="quiet" data-do="setload">Load settings</button></div>
+      ${setMsg ? `<p class="note" role="status">${esc(setMsg)}</p>` : ""}
       <h2>What we found</h2><textarea id="labout" readonly rows="8" aria-label="Lab results">${esc(report())}</textarea>
       <div class="row"><button class="quiet" data-do="copy">Copy results</button><button class="quiet" data-do="clear">Clear results</button></div>
       ${b ? `<h2>Phone sounds</h2>
@@ -177,9 +208,9 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
     const a = $("#ask"); if (!a) return; a.hidden = !pending; if (!pending) return;
     a.style.top = `${(document.querySelector("header")?.offsetHeight ?? 0) + 8}px`;   // stick below the page header, not behind it
     const color = /^(Flash|Health|Ammo)/.test(pending);
-    const opts = color ? ["Green", "Yellow", "Red", "Blue", "Violet", "Other"] : ["Yes"];
-    a.innerHTML = `<div class="row"><p style="flex:1"><b>${esc(pending)}</b>: ${color ? "what color?" : "did it do anything?"} <span class="help">Tap one, or skip.</span></p><button class="quiet askx" data-do="skip" aria-label="Skip">✕</button></div>
-      <div class="row">${opts.map(o => `<button class="quiet" data-ans="${o}">${o}</button>`).join("")}<button class="quiet" data-ans="Nothing">Nothing</button></div>`;
+    const opts = color ? ["Green", "Yellow", "Red", "Blue", "Violet", "Other"] : ["It changed"];
+    a.innerHTML = `<div class="row"><p style="flex:1"><b>${esc(pending)}</b>: ${color ? "what color is it now?" : "what happened?"} <span class="help">Tap one, or skip.</span></p><button class="quiet askx" data-do="skip" aria-label="Skip">✕</button></div>
+      <div class="row">${opts.map(o => `<button class="quiet" data-ans="${o}">${o}</button>`).join("")}<button class="quiet" data-ans="No change">No change</button></div>`;
   }
   const tell = t => { log.unshift(t); log.length = Math.min(log.length, 6); drawLog(); };
   const labPulse = ms => { const w = $("#labwave"); if (!w) return; w.classList.add("play"); clearTimeout(labPulse.t); labPulse.t = setTimeout(() => w?.classList.remove("play"), ms); };   // bounce the equalizer while a sound plays
@@ -194,7 +225,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
     busy = true;   // before finish(), which would otherwise re-arm the blaster
     if (!on) power?.finish();
     render();
-    await Promise.all([...stop.map(b => { live.delete(b); return b.stop(); }), ...start.map(async b => {
+    await Promise.all([...stop.map(b => { live.delete(b); return b.quietStop(); }), ...start.map(async b => {
       await b.setup({ pid: blasters.indexOf(b) + 1, team: 2, lives: 255, secs: 3600, cooldown: 1, others: [] }); await b.start(); live.add(b);
     })]);
     firing = on; busy = false; render();
@@ -211,20 +242,20 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
     b.send({ hp: [0x39, part(b.maxHP)], ammo: [0x3B, part(b.maxAmmo)], empty: [0x3B, 0], pack: [0x43, i], base: [0x58], fake: [0x5A, 99, 1, 2, 0, 0], sound: [0x4E, 1, 1] }[what]);
     if (what === "pack" || what === "empty") tell("Now pull the trigger");
   }
-  async function empower(kind) {
-    const b = me(), name = POWERS[kind].name;
-    if (!b?.attr || power) return;
+  async function empower(id) {
+    const x = mine().find(x => x.id === id), kind = x?.kind ?? id, b = me(), name = x?.name ?? POWERS[kind]?.name;
+    if (!name || !b?.attr || power) return;
     pending = null;
     await setFiring(true, true);
     if (power || !firing) return;
     if (restart) await b.stop();
-    power = new Power(kind, b, blasters, store.get("labsecs", 15), Date.now(), { say, sound: k => DEFAULT_SOUNDS[k], send: (x, bytes) => {
+    power = new Power(kind, b, blasters, x?.secs ?? store.get("labsecs", 15), Date.now(), { say, sound: k => x?.sound ?? DEFAULT_SOUNDS[k], send: (x, bytes) => {
       x.send(bytes);
       if (bytes[0] === 0x36 && x.boosted) x.ask([0x35]).then(a => { const ok = a && bytes.slice(1, 8).every((v, i) => a[i + 1] === v); found[`${name} settings`] = ok ? "accepted" : a ? "refused" : "no answer"; tell(`${x.name}: new settings ${found[`${name} settings`]}`); save(); });
       if (bytes[0] === 0x36 && restart) x.stop().then(() => x.start());
-    }, end: text => { clearInterval(powTimer); power = null; found[name] = text; pending = `${name} (felt different)`; save(); beep(400, 300); render(); if (firing) setFiring(true); } });
+    }, end: text => { clearInterval(powTimer); power = null; found[name] = text; pending = `${name} (felt different)`; save(); beep(400, 300); render(); if (firing) setFiring(true); } }, { name, dmg: x?.dmg, gap: x?.gap, custom: !!x });
     if (restart && !b.boosted) await b.start();
-    powTimer = setInterval(() => { power?.tick(Date.now()); const p = $("#pow"); if (p && power) p.textContent = power.text(Date.now()); }, 100);
+    powTimer = setInterval(() => { power?.tick(Date.now()); const p = $("#pow"); if (p && power) p.textContent = power.text(Date.now()); }, 30);
     render();
   }
   function choosePick() {
@@ -309,10 +340,33 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
   }
 
   document.addEventListener("click", async e => {
-    const t = e.target.closest("[data-try],[data-do],[data-pow],[data-ans]"); if (!t || !(el.contains(t) || scr.contains(t))) return;
+    const t = e.target.closest("[data-try],[data-do],[data-pow],[data-ans],[data-pedit],[data-pdel]"); if (!t || !(el.contains(t) || scr.contains(t))) return;
     if (t.dataset.pow) return empower(t.dataset.pow);
     if (t.dataset.try) return attempt(t.dataset.try, t.dataset.label);
     const d = t.dataset.do;
+    if (d || t.dataset.pedit || t.dataset.pdel) powMsg = setMsg = "";
+    if (t.dataset.pedit) { draft = { ...mine().find(x => x.id === t.dataset.pedit) }; render(); $(".maker")?.scrollIntoView({ block: "center" }); return; }
+    if (t.dataset.pdel) { const x = mine().find(x => x.id === t.dataset.pdel); store.set("powerups", mine().filter(y => y !== x && y.id !== x.id), `deleted ${x.name}`); if (draft?.id === x.id) draft = null; powMsg = `Deleted ${x.name}. To bring it back, tap Undo under Your settings.`; return render(); }
+    if (d === "pnew") { draft = { id: "p" + Date.now().toString(36), name: "", kind: "machine", secs: 10, dmg: 0, sound: null, gap: 90, when: "streak", n: 3, game: "any", who: "all" }; render(); return; }
+    if (d === "pcancel") { draft = null; return render(); }
+    if (d === "psave") {
+      const x = cleanPower(draft); if (!x) { powMsg = "Give it a name first."; return render(); }
+      const list = mine(), i = list.findIndex(y => y.id === x.id); if (i < 0) list.push(x); else list[i] = x;
+      store.set("powerups", list, `saved ${x.name}`); draft = null; powMsg = `Saved ${x.name}.`; return render();
+    }
+    if (d === "undo") { const w = store.undo(); refresh(); setMsg = w ? `Undone: ${w}.` : ""; return render(); }
+    if (d === "reset") {
+      if (Date.now() - sure > 5000) { sure = Date.now(); return render(); }
+      sure = 0; store.reset(); refresh(true); setMsg = "Back to defaults. Undo brings your settings back."; return render();
+    }
+    if (d === "setcopy") {
+      const s = store.copy(); let ok = true; try { await navigator.clipboard.writeText(s); } catch { ok = false; }
+      setMsg = ok ? "Copied. Paste it into Notes or a message to keep it." : "Select the text in the box and copy it."; render(); $("#setbox").value = s; return;
+    }
+    if (d === "setload") {
+      const s = $("#setbox").value; try { const n = store.load(s); refresh(); setMsg = `Loaded ${n} setting${n === 1 ? "" : "s"}. Undo puts the old ones back.`; } catch (e) { setMsg = e.message; }
+      return render();
+    }
     if (d === "leave") { clearTimeout(pickTimer); remote = false; await setFiring(false); el.innerHTML = ""; return leave(); }
     if (d === "shut") return shut();
     if (d === "fire") return setFiring(!firing);
@@ -331,11 +385,13 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
     if (d === "copy") { const o = $("#labout"); o.select(); try { await navigator.clipboard.writeText(o.value); } catch { document.execCommand("copy"); } t.textContent = "Copied"; return; }
     render();
   });
+  function refresh(all) { for (const k in soundNotes) delete soundNotes[k]; Object.assign(soundNotes, store.get("soundnotes", {})); draft = null; reload(all); }
   async function hear() {
     const b = me(); if (!b?.up || b.sound === "" || b.phone) return;
     pending = null; drawAsk();
     await setFiring(true);
-    b.send([0x4E, +b.sound, 1]); tell(`${b.name}: ${soundName(b.sound)}`); labPulse(900);
+    if (b.gap) b.hold(3000); else b.send([0x4E, +b.sound, 1]);
+    tell(`${b.name}: ${soundName(b.sound)}`); labPulse(b.gap ? 3000 : 900);
   }
   async function flashColor() {   // blink a color on and off by toggling team color (a confirmed command), from the phone
     const b = me(); if (!b?.up || flashing) return;
@@ -345,10 +401,15 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
     b.setTeam(flashCol);
     flashing = false; tell(`Flashed ${["Red", "Blue", "Violet"][flashCol]} ${flashN} time${flashN === 1 ? "" : "s"}`); render();
   }
+  el.addEventListener("input", e => { const f = e.target.dataset.d; if (f && draft) draft[f] = e.target.value;
+    if (e.target.type === "range") e.target.closest("label").querySelector("b").textContent = cutText(+e.target.value); });
   el.addEventListener("change", e => {
+    const f = e.target.dataset.d;
+    if (f) { if (draft && (f === "when" || f === "kind")) { if (f === "when") draft.n = WHEN[draft.when].n?.[1] ?? 0; render(); } return; }
     const k = e.target.dataset.pick, v = e.target.value;
     if (k === "hand") { hand = +v; render(); if (firing) setFiring(true); }   // arms the new one and stands the old one down
     if (k === "phonesound" && me()) { me().setPhone(v); keep(me()); render(); if (v) gun(v); }
+    if (k === "cut" && me()) { me().gap = +v >= 40 ? +v : 0; keep(me()); render(); hear(); }
     if (k === "gunsound" && me()) { me().sound = v; keep(me()); render(); hear(); }
     if (k === "flashcol") flashCol = +v;
     if (k === "flashn") flashN = Math.min(10, Math.max(1, +v || 3));

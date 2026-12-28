@@ -118,6 +118,10 @@ button{touch-action:manipulation}
 .hbtn{width:100%;min-height:48px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;font-weight:800;text-transform:uppercase;letter-spacing:1px;padding:14px;cursor:pointer;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
 .hbtn.pri{background:var(--orange);color:var(--ink);border-color:var(--orange);box-shadow:0 0 22px -6px var(--orange)}
 .hbtn:disabled{opacity:.45;cursor:default;filter:none}
+.cut{margin-top:16px}.cut b{color:var(--text)}.cut input{display:block;width:100%;margin-top:8px;accent-color:var(--orange)}
+.maker .gsnd{margin:0 0 14px}.maker input{display:block;width:100%;margin-top:8px;font-size:1.05rem}
+#powers .row button{width:auto;margin:0}
+.give{display:flex;flex-wrap:wrap;gap:10px;width:100%}.give select{flex:1;min-width:130px}
 #lab textarea{width:100%;font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);padding:10px}
 #range{position:fixed;inset:0;z-index:5;background:#060a0f;display:flex;flex-direction:column;text-align:center;font-size:clamp(16px,2.4vw,40px);padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}
 #range>button{align-self:center;font-size:1rem;margin-top:8px}.rbody{flex:1;min-height:0;display:flex;flex-direction:column}.rmid{margin:auto}.rmid h2{font-size:1.8em;line-height:1.15;margin:.3em 0;justify-content:center}.rmid h2::after{display:none}.rmid table{margin:auto}

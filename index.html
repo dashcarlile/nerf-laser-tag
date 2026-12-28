@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>AlphaPoint</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css?v=37">
+<title>AlphaPoint</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css?v=38">
 <style>
 /* clone shell: separate HUD screens + bottom nav, wrapped around the real app sections */
 body{padding-bottom:86px}
@@ -23,7 +23,7 @@ body:not([data-phase=lobby]) #nav{display:none}
     <div class="screen" id="scr-squad">
       <h2>Squad</h2>
       <p class="help">Hold the trigger while you switch a blaster on, then add it here.</p>
-      <div class="row"><button id="add">Add blaster</button><button class="quiet" id="all">Not listed? Show all devices</button><button class="quiet" id="bot">Add practice bot</button><button class="quiet" id="shuffle">Shuffle teams</button></div>
+      <div class="row"><button id="add">Add blaster</button><button id="recon" hidden>Reconnect my guns</button><button class="quiet" id="all">Not listed? Show all devices</button><button class="quiet" id="bot">Add practice bot</button><button class="quiet" id="shuffle">Shuffle teams</button></div>
       <p id="note" class="note" role="status" hidden></p>
       <ul id="players"></ul>
       <label class="vol">Blaster volume <input type="range" id="volume" min="0" max="31"></label>
@@ -71,5 +71,5 @@ document.getElementById('nav').addEventListener('click', e => {
   scrollTo(0, 0);
 });
 </script>
-<script type="module" src="js/app.js?v=37"></script>
+<script type="module" src="js/app.js?v=38"></script>
 </body></html>

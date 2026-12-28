@@ -56,6 +56,25 @@ export const MODES = {
       const w = topScore(g), b = Math.min(...g.players.map(p => p.best ?? Infinity));
       return { title: g.players.length > 1 ? winners(w).title : b < Infinity ? `Best draw: ${b.toFixed(2)} seconds` : "No shots fired", ids: w.map(p => p.id) };
     } },
+  dronehunt: { name: "Drone Hunt", tag: "Solo: blast drones before they bolt", min: 1, mins: 2, cooldown: 1, solo: true, arena: true,
+    how: "One blaster, no targets to set up. A drone sweeps across the phone screen and locks on — the instant it flares red, pull the trigger. Miss the window, or fire at nothing, and your streak resets. Down as many as you can before time runs out. No blaster? Tap the screen to fire.",
+    setup(g) { g.downed = 0; g.combo = 0; g.bestCombo = 0; spawnDrone(g); },
+    tick(g) {
+      const d = g.drone; if (!d) return;
+      if (!d.alive) { if (g.now >= d.nextAt) spawnDrone(g); return; }
+      if (g.now >= d.escapeAt) { d.alive = false; g.combo = 0; g.fx.feed?.("A drone got away"); d.nextAt = g.now + 0.6; }
+    },
+    shot(g, p, t) {
+      const d = g.drone; if (!d) return;
+      if (d.alive && t >= d.exposeAt && t < d.escapeAt) {
+        g.downed++; g.combo++; g.bestCombo = Math.max(g.bestCombo, g.combo);
+        const fast = Math.max(0, Math.round(4 - (t - d.exposeAt) * 4));
+        g.add(p, 10 + fast + Math.min(10, (g.combo - 1) * 2));
+        g.fx.feed?.(`Drone down — ${g.combo}× streak`);
+        d.alive = false; d.nextAt = t + Math.max(0.35, 1 - g.downed * 0.02);
+      } else { g.combo = 0; g.add(p, -2); g.fx.feed?.("Fired at nothing"); }
+    },
+    winner(g) { const s = g.players[0]; return { title: `${s.name} downed ${g.downed} drone${g.downed === 1 ? "" : "s"}`, ids: [s.id] }; } },
   western: { name: "Western Showdown", tag: "Count your paces, turn and draw", min: 2, max: 2, mins: 15, cooldown: 1, live: true,
     extra: { paces: 10, paceSecs: 1, wins: 3 },
     how: "A duel for the first two blasters in the list. Stand back to back and take one step for each number called. After the last pace there's a pause, then a beep and DRAW! Turn and fire: the first hit wins the round. Fire early and your rival gets the round.",
@@ -186,6 +205,12 @@ function winDuel(g, p, why) {
   p.score++; g.round++;
   if (p.score >= g.set.wins) { g.fx.feed?.(why); return g.finish(`${p.score} rounds won`); }
   newDuel(g, `${why} ${p.name} takes it.`);
+}
+function spawnDrone(g) {
+  const hard = Math.min(1, g.downed / 18);
+  const lead = 0.45 + (1 - hard) * 0.8 + g.rng() * 0.7;        // approach time before it exposes
+  const window = Math.max(0.6, 1.5 - hard * 0.8);              // how long it stays lockable
+  g.drone = { id: (g.drone?.id || 0) + 1, alive: true, exposeAt: g.now + lead, escapeAt: g.now + lead + window, nextAt: 0 };
 }
 function makeIt(g, p) { g.role(p, "It", RED); g.say(`${p.name} is It!`); g.fx.signal?.(); }
 function nextDraw(g) { g.signalAt = null; g.fired = new Set(); g.banner = "Wait"; g.quietUntil = g.now + 1; g.readyAt = Math.ceil(g.now) + 3 + Math.floor(g.rng() * 5); }

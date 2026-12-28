@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>AlphaPoint</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css?v=29">
+<title>AlphaPoint</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css?v=30">
 <style>
 /* clone shell: separate HUD screens + bottom nav, wrapped around the real app sections */
 body{padding-bottom:86px}
@@ -45,6 +45,7 @@ body:not([data-phase=lobby]) #nav{display:none}
     </div>
   </section>
   <section id="lab" class="host"></section>
+  <section id="arena" aria-label="Drone Hunt"></section>
   <section id="stage" aria-label="Scoreboard"></section>
   <section class="controls host">
     <div id="late"></div>
@@ -70,5 +71,5 @@ document.getElementById('nav').addEventListener('click', e => {
   scrollTo(0, 0);
 });
 </script>
-<script type="module" src="js/app.js?v=29"></script>
+<script type="module" src="js/app.js?v=30"></script>
 </body></html>

@@ -1,7 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=29";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=29";
-import { makeLab } from "./lab.js?v=29";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=29";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=30";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=30";
+import { makeLab } from "./lab.js?v=30";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=30";
 
 const $ = id => document.getElementById(id);
 
@@ -18,13 +18,14 @@ const MI = {
   boss:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7l3-3 2 3h6l2-3 3 3-2 4 2 3-4 4H8l-4-4 2-3z"/><circle cx="9.5" cy="11" r="1.4" fill="currentColor"/><circle cx="14.5" cy="11" r="1.4" fill="currentColor"/></svg>',
   target:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
   bomb:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="11" cy="15" r="6"/><path d="M15 9l3-3M18 6l1 1M18 6l-1-1"/></svg>',
+  drone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="6" r="2.4"/><rect x="9" y="10" width="6" height="5" rx="1"/><path d="M5 8.4 9.5 12M19 8.4 14.5 12M10 15l-1.5 3M14 15l1.5 3"/></svg>',
 };
 const MC = { lms:["c0","skull"], telim:["c1","flags"], ffa:["orange","cross"], team:["c1","flags"], boss:["c0","boss"], race:["c3","tag"],
-  test:["dim","cross"], target:["c2","target"], draw:["c3","bolt"],
+  dronehunt:["c1","drone"], test:["dim","cross"], target:["c2","target"], draw:["c3","bolt"],
   western:["orange","bolt"], tag:["solo","tag"], zombies:["c2","bio"], king:["c3","crown"], vip:["c1","shield"], contracts:["orange","target"], potato:["c0","bomb"] };
 const TIERS = [
   ["Battles · work at a distance", ["lms", "telim", "ffa", "team", "boss", "race"]],
-  ["Solo & practice", ["test", "target", "draw"]],
+  ["Solo & practice", ["dronehunt", "draw", "target", "test"]],
   ["Live · keep the phone within ~30 ft", ["western", "tag", "zombies", "king", "vip", "contracts", "potato"]],
 ];
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -139,7 +140,7 @@ function host() {
     const p = game.players.find(p => ["It", "King", "Bomb"].includes(p.role));
     return p ? `${p.name} ${{ It: "is It!", King: "is King!", Bomb: "has the bomb!" }[p.role]}` : "";
   }
-  function draw() { const s = snapshot(); drawStage(s); channel.postMessage({ stage: s }); }
+  function draw() { const s = snapshot(); drawStage(s); channel.postMessage({ stage: s }); syncArena(); }
   channel.onmessage = e => { if (e.data.hello) draw(); };
 
   function awards() {
@@ -151,6 +152,65 @@ function host() {
     const d = top(p => -p.deaths); out.push(["Hardest to tag", d.name, `${d.deaths} downs`]);
     const h = top(p => p.heals); if (h.heals) out.push(["Medic", h.name, `${h.heals} heals`]);
     return out;
+  }
+
+  // ---------- Drone Hunt arena (a live, animated view for the solo "arena" mode; the engine still owns the rules) ----------
+  const av = { id: 0, x: 0, y: 0, vx: 0, vy: 0, downed: 0, lastFrame: 0, wasExposed: false, built: false };
+  let arenaRAF = 0;
+  const DRONE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="5" cy="6" r="2.4"/><circle cx="19" cy="6" r="2.4"/><rect x="9" y="10" width="6" height="5" rx="1"/><path d="M5 8.4 9.5 12M19 8.4 14.5 12M10 15l-1.5 3M14 15l1.5 3"/></svg>';
+  function buildArena() {
+    if (av.built) return;
+    $("arena").innerHTML = `<div id="ahud"></div><div id="axhair"></div><div id="adrone" hidden><span class="dbody">${DRONE_SVG}</span><span class="dring"></span></div><div id="amsg"></div>`;
+    av.built = true;
+  }
+  function boom(x, y) {
+    const b = document.createElement("div"); b.className = "boom"; b.style.left = x + "px"; b.style.top = y + "px";
+    $("arena").appendChild(b); setTimeout(() => b.remove(), 360);
+  }
+  function renderArena(now) {
+    const g = game; if (!g) return;
+    const arena = $("arena"), W = arena.clientWidth, H = arena.clientHeight;
+    const t = (Date.now() - startAt) / 1000, left = Math.max(0, g.secs - Math.floor(t)), p = g.players[0];
+    $("ahud").innerHTML = `<span>⏱ ${clock(left)}</span><span>◎ ${p ? p.score : 0}</span><span class="${g.combo > 1 ? "hot" : ""}">${g.combo}× streak</span><span>${g.downed} down</span>`;
+    const ad = $("adrone");
+    if (phase !== "live") {
+      ad.hidden = true;
+      $("amsg").textContent = phase === "countdown" ? String(count || "GO!") : phase === "setup" ? "Linking blaster…" : phase === "ending" ? "Hunt over" : "";
+      av.lastFrame = now; return;
+    }
+    $("amsg").textContent = "";
+    if (g.downed > av.downed) { av.downed = g.downed; boom(av.x, av.y); beep(1200, 130); }
+    const d = g.drone, lockable = d && d.alive && t < d.escapeAt;
+    if (!lockable) { ad.hidden = true; av.wasExposed = false; av.lastFrame = now; return; }
+    if (d.id !== av.id) {   // a fresh drone sweeps in from a random spot
+      av.id = d.id; const m = 72;
+      av.x = m + Math.random() * Math.max(1, W - 2 * m); av.y = 46 + Math.random() * Math.max(1, H - 112);
+      const hard = Math.min(1, g.downed / 18), sp = 90 + hard * 120 + Math.random() * 60, a = Math.random() * 6.283;
+      av.vx = Math.cos(a) * sp; av.vy = Math.sin(a) * sp; av.wasExposed = false;
+    }
+    const dt = Math.min(.05, av.lastFrame ? (now - av.lastFrame) / 1000 : 0); av.lastFrame = now;
+    const m = 72; av.x += av.vx * dt; av.y += av.vy * dt;
+    if (av.x < m) { av.x = m; av.vx = Math.abs(av.vx); } if (av.x > W - m) { av.x = W - m; av.vx = -Math.abs(av.vx); }
+    if (av.y < 40) { av.y = 40; av.vy = Math.abs(av.vy); } if (av.y > H - 56) { av.y = H - 56; av.vy = -Math.abs(av.vy); }
+    ad.hidden = false; ad.style.transform = `translate(${av.x}px,${av.y}px)`;
+    const exposed = t >= d.exposeAt;
+    ad.classList.toggle("lock", exposed);
+    if (exposed && !av.wasExposed) { av.wasExposed = true; beep(1600, 110); }
+  }
+  function frameArena(now) {
+    const inArena = game && game.mode.arena && ["setup", "countdown", "live", "ending"].includes(phase);
+    if (!inArena) { arenaRAF = 0; document.body.classList.remove("arena"); return; }
+    renderArena(now); arenaRAF = requestAnimationFrame(frameArena);
+  }
+  function syncArena() {
+    const inArena = !!(game && game.mode.arena && ["setup", "countdown", "live", "ending"].includes(phase));
+    document.body.classList.toggle("arena", inArena);
+    if (inArena) { buildArena(); if (!arenaRAF) arenaRAF = requestAnimationFrame(frameArena); }
+  }
+  function arenaFire() {   // tap-to-fire fallback so Drone Hunt is playable with no blaster
+    if (!(game && game.mode.arena && phase === "live")) return;
+    const p = game.players[0]; if (!p) return;
+    p.shots++; gun("ray"); game.shot(p.id, (Date.now() - startAt) / 1000);
   }
 
   // ---------- blasters ----------
@@ -341,6 +401,7 @@ function host() {
 
   const lab = makeLab({ blasters, store, esc, beep, gun, say, leave: toLobby, modes: Object.values(MODES).map(m => m.name) });
   $("labbtn").onclick = () => { phase = "lab"; keepAwake(); lobby(); lab.open(); scrollTo(0, 0); };
+  $("arena").addEventListener("click", arenaFire);
 
   // ---------- controls ----------
   $("add").onclick = () => addReal(false); $("all").onclick = () => addReal(true); $("bot").onclick = addBot; $("start").onclick = start;

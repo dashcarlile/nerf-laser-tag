@@ -1,7 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=35";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=35";
-import { makeLab } from "./lab.js?v=35";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=35";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=36";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=36";
+import { makeLab } from "./lab.js?v=36";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=36";
 
 const $ = id => document.getElementById(id);
 
@@ -227,7 +227,7 @@ function host() {
         else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; }
         else if (c === 0x52) { const now = Date.now(); if (p.nades > 0 && b.lastReload && now - b.lastReload < 700) { b.lastReload = 0; throwNade(b, p); } else b.lastReload = now; }
       }
-      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { b.playSound(gun); p.shots++; game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
+      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { b.playSound(); p.shots++; game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
       else if (c === 0x31) p.ammo = d[1];
     },
     async link(b, up) {
@@ -253,7 +253,7 @@ function host() {
     const saved = store.get("b:" + b.id, {});
     b.name = saved.name || (b.bot ? `Bot ${blasters.filter(x => x.bot).length + 1}` : `Player ${blasters.length + 1}`);
     b.team = saved.team ?? blasters.length % 2;
-    b.power = saved.power ?? 0; b.sound = saved.sound ?? "";
+    b.power = saved.power ?? 0; b.sound = /^\d+$/.test(saved.sound) ? saved.sound : "";
     b.volume = store.get("volume", 31);
     blasters.push(b); lobby();
   }

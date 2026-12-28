@@ -1,6 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=35";
-import { PHONE_SOUNDS } from "./blaster.js?v=35";
+import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=36";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -76,10 +75,9 @@ const SOUND_LABELS = {
   33: "3-round larger blast", 34: "Machine gun blast", 35: "3-4 round blast", 36: "Damage alarm",
   37: "Charge blast", 38: "Start / respawn / reload", 39: "Start / respawn / reload", 40: "Start / respawn / reload",
 };
-// The one Gun sound list: every built-in sound plus the phone's own, weapon-like ones first.
+// The one Gun sound list: every sound built into the blaster, weapon-like ones first.
 export const SOUND_GROUPS = [
   ["Blasts", [34, 32, 35, 33, 31, 37, 23, 21, 24, 25, 26, 27, 28]],
-  ["Played by the phone (mutes the blaster)", Object.keys(PHONE_SOUNDS)],
   ["Effects", [17, 18, 22, 29, 30, 36, 38, 39, 40]],
   ["Beeps", [0, 16, 19, 20]],
   ["Spoken letters and numbers", [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]],
@@ -109,7 +107,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
   const found = store.get("lab", {});
   for (let i = 0; i < 8; i++) delete found[`Light ${i}`];   // old yes/no answers that never recorded the color
   const soundNotes = store.get("soundnotes", {});   // { index: "what it is" }, built up by listening
-  const soundName = i => PHONE_SOUNDS[i] ?? `${soundNotes[i] ?? SOUND_LABELS[i]} (${i})`;
+  const soundName = i => `${soundNotes[i] ?? SOUND_LABELS[i]} (${i})`;
   const me = () => blasters[hand];
   const save = () => store.set("lab", found);
   const mark = k => /^(no|nothing)$/i.test(found[k]) ? " ✕" : found[k] ? " ✓" : "";
@@ -246,7 +244,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
     const lane = targets.indexOf(b);
     if (c === 0x32 && firing) {
       if (d[2] <= 3 && !power) b.send([0x3B, b.maxAmmo]);
-      if (power?.b !== b) b.playSound(gun);
+      if (power?.b !== b) b.playSound();
       if (b === me()) { shots.shot(b.pid, t); if (duck && !targets.length && duck.hit(0, t)) struck(); }
     }
     if (c === 0x30 && lane >= 0) {
@@ -331,7 +329,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
     const b = me(); if (!b?.up || b.sound === "") return;
     pending = null; drawAsk();
     await setFiring(true);
-    b.playSound(gun); tell(`${b.name}: ${soundName(b.sound)}`); labPulse(900);
+    b.playSound(); tell(`${b.name}: ${soundName(b.sound)}`); labPulse(900);
   }
   async function flashColor() {   // blink a color on and off by toggling team color (a confirmed command), from the phone
     const b = me(); if (!b?.up || flashing) return;
@@ -344,7 +342,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, leave, mod
   el.addEventListener("change", e => {
     const k = e.target.dataset.pick, v = e.target.value;
     if (k === "hand") { hand = +v; render(); if (firing) setFiring(true); }   // arms the new one and stands the old one down
-    if (k === "gunsound" && me()) { me().setSound(v); keep(me()); render(); hear(); }
+    if (k === "gunsound" && me()) { me().sound = v; keep(me()); render(); hear(); }
     if (k === "flashcol") flashCol = +v;
     if (k === "flashn") flashN = Math.min(10, Math.max(1, +v || 3));
     if (k === "lanes") wantLanes = +v;

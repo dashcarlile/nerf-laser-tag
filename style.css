@@ -113,7 +113,8 @@ button{touch-action:manipulation}
 .step{width:54px;height:54px;min-height:54px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:1.7rem;font-weight:800;cursor:pointer;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
 .step:hover{border-color:var(--orange);color:var(--orange);filter:none}
 .snum{text-align:center;min-width:150px}.snum .k{font-size:.6rem;color:var(--dim);letter-spacing:2px;text-transform:uppercase}
-.snum .v{font-size:2.8rem;font-weight:800;line-height:1;color:var(--orange);text-shadow:0 0 18px rgba(255,106,31,.55)}
+.snum .v{font-size:2.8rem;font-weight:800;line-height:1;color:var(--orange);text-shadow:0 0 18px rgba(255,106,31,.55);background:transparent;border:0;border-bottom:2px solid var(--line);border-radius:0;padding:0 2px;min-height:0;width:3.6ch;text-align:center;font-family:inherit;clip-path:none;caret-color:var(--orange)}
+.snum .v:focus{outline:none;border-bottom-color:var(--orange)}
 .snum .lbl{font-size:.76rem;color:var(--dim);min-height:1.2em;text-transform:uppercase;margin-top:3px}
 .wave{height:40px;display:flex;align-items:flex-end;gap:3px;justify-content:center;margin:6px 0 12px}
 .wave i{width:4px;background:var(--orange);opacity:.4;border-radius:2px;height:20%}

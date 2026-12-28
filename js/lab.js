@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=32";
+import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=33";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -62,6 +62,21 @@ const ART = {
   friend: `<svg viewBox="0 0 120 90" role="img" aria-label="Farmer, do not shoot"><path d="M28 90q2-32 32-32t32 32z" fill="#4aa8ff"/><circle cx="60" cy="40" r="19" fill="#f2c9a0"/><path d="M26 28h68l-8-7H76L72 5H48l-4 16H34z" fill="#c98a3a"/><circle cx="53" cy="40" r="2.5"/><circle cx="67" cy="40" r="2.5"/><path d="M52 49q8 6 16 0" fill="none" stroke="#15191d" stroke-width="2"/></svg>`,
 };
 
+// Default purpose of each built-in sound, from David's ear-verified catalog (research/sound-map.md).
+// A user's own typed note for an index overrides the default. Indices above 40 repeat earlier sounds.
+const SOUND_LABELS = {
+  0: "Beep, 1 sec", 1: 'Letter "A"', 2: 'Letter "B"', 3: 'Letter "C"', 4: 'Letter "D"',
+  5: 'Number "0"', 6: 'Number "1"', 7: 'Number "2"', 8: 'Number "3"', 9: 'Number "4"', 10: 'Number "5"',
+  11: 'Number "6"', 12: 'Number "7"', 13: 'Number "8"', 14: 'Number "9"', 15: 'Number "10"',
+  16: "Beep, 4 sec", 17: "Hurting / dying", 18: "Pickup ring", 19: "Super short beep", 20: "Short beep",
+  21: "Short buzz zap", 22: "Game start / end", 23: "Electric zap",
+  24: "Pack 0 blast", 25: "Pack 1 blast", 26: "Pack 2 blast", 27: "Pack 3 blast", 28: "Pack 4 blast",
+  29: "Recharge / respawn", 30: "Recharge / respawn", 31: "3-round power burst", 32: "3-round burst",
+  33: "3-round larger blast", 34: "Machine gun blast", 35: "3-4 round blast", 36: "Damage alarm",
+  37: "Charge blast", 38: "Start / respawn / reload", 39: "Start / respawn / reload", 40: "Start / respawn / reload",
+};
+const soundLabel = i => SOUND_LABELS[i] || "";
+
 export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [] }) {
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
   let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
@@ -106,14 +121,14 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
         <div class="whead">Audition a built-in sound — turn shooting on first <b>· ~47 real sounds, higher numbers repeat</b></div>
         <div class="readlrg">
           <button class="step" data-do="sdn" aria-label="Lower number">−</button>
-          <div class="snum"><div class="k">Sound</div><div class="v">${soundIdx}</div><div class="lbl">${esc(soundNotes[soundIdx] || "— untagged —")}</div></div>
+          <div class="snum"><div class="k">Sound</div><input class="v" data-pick="sidx" value="${soundIdx}" inputmode="numeric" maxlength="3" aria-label="Sound number — type to jump"><div class="lbl">${esc(soundNotes[soundIdx] ?? (soundLabel(soundIdx) || "— untagged —"))}</div></div>
           <button class="step" data-do="sup" aria-label="Higher number">＋</button>
         </div>
         <div class="wave" id="labwave">${"<i></i>".repeat(13)}</div>
         <div class="actrow"><button class="hbtn" data-do="splay" ${b?.up ? "" : "disabled"}>▶ Play ${soundIdx}</button><button class="hbtn pri" data-do="sburst" ${b?.up ? "" : "disabled"}>${bursting ? "■ Stop" : `≋ String ${soundIdx}`}</button></div>
         <div class="gaprow">Cut length <input type="range" data-pick="bgap" min="40" max="600" step="10" value="${burstGap}"> <b>${burstGap} ms</b> · Hold <select data-pick="bsecs">${[1, 2, 3, 5].map(n => `<option value="${n}" ${n === burstSecs ? "selected" : ""}>${n}s</option>`).join("")}</select></div>
         <p class="help">Short cut = a fast rattle (just the attack); long = slow pulses, chugs, booms. The blaster always plays from a clip's start, so this trims the end, not the beginning.</p>
-        <input type="text" class="labnote" data-pick="snote" placeholder="What is this sound? e.g. machine gun" value="${esc(soundNotes[soundIdx] || "")}">
+        <input type="text" class="labnote" data-pick="snote" placeholder="${esc(soundLabel(soundIdx) || "What is this sound? e.g. machine gun")}" value="${esc(soundNotes[soundIdx] || "")}">
       </div>
       <div class="bay">
         <div class="whead">Hodge-podge — chain different sounds into one looped effect</div>
@@ -366,6 +381,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
   el.addEventListener("change", e => {
     const k = e.target.dataset.pick, v = e.target.value;
     if (k === "hand") { hand = +v; render(); }
+    if (k === "sidx") { soundIdx = Math.min(255, Math.max(0, parseInt(v, 10) || 0)); render(); }   // type a number to jump straight to a sound
     if (k === "snote") { const s = v.trim(); if (s) soundNotes[soundIdx] = s; else delete soundNotes[soundIdx]; store.set("soundnotes", soundNotes); render(); }
     if (k === "noise") { setNoise(v); if (v) gun(v); }
     if (k === "bsecs") burstSecs = +v;

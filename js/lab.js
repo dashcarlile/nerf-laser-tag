@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=24";
+import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=25";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -67,7 +67,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
   let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
   let power = null, powTimer = 0, restart = false;
   let flashCol = 0, flashN = 3, soundIdx = 0, flashing = false, wstep = -1, bursting = false, burstSecs = 5;
-  let remote = false, pick = 0;   // "pick a game with the blaster": reload = next, trigger = choose
+  let remote = false, pick = 0, pickTimer = 0;   // "pick a game with the blaster": trigger = next, pause (or reload) = choose
   const PICKLIST = modes.length ? modes : ["Free-for-All", "Team Battle", "Tag", "Zombie Outbreak"];
   const sleep = ms => new Promise(r => setTimeout(r, ms));
   // Guided test: one thing at a time. Tap the button, look at the blaster, say Worked or Nope.
@@ -129,7 +129,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
       <p class="help">Now: ${Object.entries(ROLE_LABELS).map(([k, n]) => { const v = soundRoles[k] ?? DEFAULT_SOUNDS[k]; return `${n} → ${v ?? "—"}${soundRoles[k] == null && v != null ? " (default)" : ""}`; }).join(" · ")}</p>
       <h2>Your own gun sound</h2><p class="help">Silences the blaster and plays the shot from this phone. Needs shooting on.</p>
       <div class="row"><label>Sound <select data-pick="noise">${[["", "Blaster's own"], ["ray", "Ray gun"], ["shotgun", "Shotgun"], ["quack", "Quack"]].map(([v, n]) => `<option value="${v}" ${v === noise ? "selected" : ""}>${n}</option>`).join("")}</select></label></div>
-      <h2>Pick a game with the blaster</h2><p class="help">Set up a round without looking at the screen. Tap Start, then use the blaster in your hand: press the RELOAD button to move to the next game, pull the TRIGGER to choose it. The phone says each one out loud.</p>
+      <h2>Pick a game with the blaster</h2><p class="help">Set up a round without looking at the screen. Tap Start, then use the blaster in your hand: pull the TRIGGER to flip to the next game, and pause about 3 seconds (or press reload) to choose it. The phone reads each one out loud — the blaster can't say names, so you need to hear the phone.</p>
       <div class="row"><button data-do="remote" ${me()?.up ? "" : "disabled"}>${remote ? "Stop" : "Start picking"}</button>${remote ? `<span class="pill" id="rpick">${esc(PICKLIST[pick])}</span>` : ""}</div>
       <h2>Power-ups</h2><p id="pow" class="callout" role="status">${power ? esc(power.text(Date.now())) : ""}</p>
       <p class="help">Turns shooting on, gives the blaster in your hand new settings, then puts its own back. Switching the blaster off should clear them too. If one does nothing, change "Apply" and try again.</p>
@@ -200,12 +200,23 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     powTimer = setInterval(() => { power?.tick(Date.now()); const p = $("#pow"); if (p && power) p.textContent = power.text(Date.now()); }, 100);
     render();
   }
+  function choosePick() {
+    clearTimeout(pickTimer);
+    if (!remote) return;
+    say(`${PICKLIST[pick]} chosen`); beep(1200, 200); me()?.send([0x4E, 22, 1]); tell(`Chose ${PICKLIST[pick]}`);
+    remote = false; render();
+  }
   function heard(b, d) {
     const c = d[0], t = Date.now();
     power?.heard(b, d, t);
     if (remote && b === me()) {
-      if (c === 0x52) { pick = (pick + 1) % PICKLIST.length; const p = $("#rpick"); if (p) p.textContent = PICKLIST[pick]; say(PICKLIST[pick]); tell(`Reload → ${PICKLIST[pick]}`); }
-      if (c === 0x49) { say(`${PICKLIST[pick]} chosen`); beep(1200, 200); tell(`Trigger → chose ${PICKLIST[pick]}`); remote = false; render(); return; }
+      if (c === 0x49) {   // trigger: flip to the next game (reliable — the reload button often doesn't report)
+        pick = (pick + 1) % PICKLIST.length; const p = $("#rpick"); if (p) p.textContent = PICKLIST[pick];
+        say(PICKLIST[pick]); tell(`Trigger → ${PICKLIST[pick]}`);
+        clearTimeout(pickTimer); pickTimer = setTimeout(choosePick, 3000);   // pause 3s to choose it
+        return;
+      }
+      if (c === 0x52) { choosePick(); return; }   // reload chooses now, if your gun reports it
     }
     if (NAMES[c]) tell(`${b.name}: ${NAMES[c](d)}`);
     if (c === 0x30 && d[2] === 99) { found["Fake hit"] = "yes"; pending = null; save(); render(); }
@@ -275,7 +286,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     if (t.dataset.pow) return empower(t.dataset.pow);
     if (t.dataset.try) return attempt(t.dataset.try, t.dataset.label);
     const d = t.dataset.do;
-    if (d === "leave") { await setFiring(false); setNoise(""); el.innerHTML = ""; return leave(); }
+    if (d === "leave") { clearTimeout(pickTimer); remote = false; await setFiring(false); setNoise(""); el.innerHTML = ""; return leave(); }
     if (d === "shut") return shut();
     if (d === "fire") return setFiring(!firing);
     if (d === "beam" || d === "duck") { t.disabled = true; return open(d); }
@@ -284,7 +295,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     if (d === "wyes" || d === "wno") { found[`Test: ${STEPS[wstep].k}`] = d === "wyes" ? "worked" : "nope"; save(); wstep++; return render(); }
     if (d === "wskip") { wstep++; return render(); }
     if (d === "wback") { wstep = Math.max(0, wstep - 1); return render(); }
-    if (d === "remote") { remote = !remote; pick = 0; if (remote) say(`Reload to move, trigger to choose. ${PICKLIST[0]}`); return render(); }
+    if (d === "remote") { remote = !remote; pick = 0; clearTimeout(pickTimer); if (remote) say(`Pull the trigger to flip games, then pause to choose. ${PICKLIST[0]}`); return render(); }
     if (d === "flash") return flashColor();
     if (d === "sdn") { soundIdx = Math.max(0, soundIdx - 1); return render(); }
     if (d === "sup") { soundIdx = Math.min(255, soundIdx + 1); return render(); }

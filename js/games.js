@@ -1,4 +1,4 @@
-import { dirOf, angle } from "./look.js?v=42";
+import { dirOf, angle } from "./look.js?v=43";
 // Rules engine: no Bluetooth and no page code in here, so every game can be tested without blasters.
 // To add a mini game, add an entry to MODES. Hooks: setup, hit, kill, respawn, tick, winner.
 
@@ -76,9 +76,9 @@ export const MODES = {
       g.fx.feed?.(`Drone down, ${g.combo}× streak`);
     },
     winner(g) { const s = g.players[0]; return { title: `${s.name} downed ${g.downed} drone${g.downed === 1 ? "" : "s"}`, ids: [s.id] }; } },
-  western: { name: "Western Showdown", tag: "Count your paces, turn and draw", min: 2, max: 2, mins: 15, cooldown: 1, live: true,
+  western: { name: "Western Showdown", tag: "Count your paces, turn and draw", min: 2, max: 2, mins: 15, cooldown: 1, live: true, oneShot: true,   // oneShot: any hit knocks the other blaster out
     extra: { paces: 10, paceSecs: 1, wins: 3 },
-    how: "A duel for the first two blasters in the list. Stand back to back and take one step for each number called. After the last pace there's a pause, then a beep and DRAW! Turn and fire: the first hit wins the round. Fire early and your rival gets the round.",
+    how: "A duel for the first two blasters in the list. Stand back to back and take one step for each number called. After the last pace there's a pause, then a beep and DRAW! Turn and fire: one shot kills and wins the round. Fire early and your rival gets the round.",
     setup(g) { g.players.forEach((p, i) => g.role(p, "", i ? BLUE : RED)); g.round = 0; newDuel(g, "Back to back."); },
     tick(g) {
       if (g.elapsed < g.at) return;

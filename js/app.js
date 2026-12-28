@@ -1,11 +1,11 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=42";
-import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=42";
-import { makeLab } from "./lab.js?v=42";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, settings as settings36 } from "./powers.js?v=42";
-import { makePhone } from "./phonesound.js?v=42";
-import { makeArena } from "./arena.js?v=42";
-import { Rules } from "./rules.js?v=42";
-import { makeStore, clean } from "./settings.js?v=42";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=43";
+import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=43";
+import { makeLab } from "./lab.js?v=43";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, DAMAGE, settings as settings36 } from "./powers.js?v=43";
+import { makePhone } from "./phonesound.js?v=43";
+import { makeArena } from "./arena.js?v=43";
+import { Rules } from "./rules.js?v=43";
+import { makeStore, clean } from "./settings.js?v=43";
 
 const $ = id => document.getElementById(id);
 
@@ -188,7 +188,7 @@ function host() {
       if (phase === "lab") lab.linked(b);
       const p = inGame(b);
       if (p) p.up = up;
-      if (up && b.boosted && !powers.has(b) && phase !== "lab") { b.boosted = false; b.send(handicap(b.attr, b.power || 0)); }   // its power-up ran out while it was away
+      if (up && b.boosted && !powers.has(b) && phase !== "lab") { b.boosted = false; b.send(loadout(b)); }   // its power-up ran out while it was away
       if (p && phase === "live") { addFeed(up ? `${b.name} is back in range` : `${b.name} is out of range (the blaster keeps counting)`); if (up) { await catchUp(b); if (phase === "live" && p.hw !== 2) b.setTeam(p.hw); } }
       lobby();
     },
@@ -226,7 +226,7 @@ function host() {
     if (x.when) say(`${b.name}!`);
     powers.set(b, new Power(x.kind, b, blasters.filter(inGame), x.secs ?? 15, Date.now(), { say, sound: k => x.sound ?? DEFAULT_SOUNDS[k], send: (y, bytes) => y.send(bytes),
       end: () => { powers.delete(b); if (phase === "live") { addFeed(`${b.name}'s ${x.name} ran out`); lobby(); } } },
-      { name: x.name, dmg: x.dmg, gap: x.gap, sound2: x.sound2, rep: x.rep, endSound: x.endSound, base: handicap(b.attr, b.power || 0), custom: !!x.when }));
+      { name: x.name, dmg: x.dmg, gap: x.gap, sound2: x.sound2, rep: x.rep, endSound: x.endSound, base: loadout(b), custom: !!x.when }));
     lobby(); return true;
   }
   const endPowers = () => { for (const pw of [...powers.values()]) pw.finish(); };
@@ -350,10 +350,15 @@ function host() {
     beep(1500, 300); say(`${s.name}'s grenade!`); draw();
   }
   const TOP_UP = 25;   // plenty of health, so quick hits can't outrun the refill
+  const startHP = b => game?.mode.topUp ? TOP_UP : game?.mode.oneShot ? 10 : (b.power && handicapHP(b.power)) || null;   // null: the blaster's own
+  function loadout(b) {   // the player's loadout, plus what the game itself needs
+    const own = handicap(b.attr, b.power || 0), m = game?.mode;
+    return m?.topUp ? settings36(own, { [MAXHP]: TOP_UP }) : m?.oneShot ? settings36(own, { [MAXHP]: 10, [DAMAGE]: 10 }) : own;
+  }
   async function arm(b, p, secs) {
     // 10 spare seconds: this page ends the game, and the blaster stops itself soon after if it is out of range
     await b.setup({ pid: p.pid, team: p.hw, lives: p.startLives === NO_LIMIT ? NO_LIMIT : p.livesLeft, secs: secs + 10, cooldown: settings().cooldown, others: others(b) });
-    if (b.attr) b.send(game.mode.topUp ? settings36(handicap(b.attr, b.power || 0), { [MAXHP]: TOP_UP }) : handicap(b.attr, b.power || 0));   // per-player power handicap: damage/maxHP/reload, re-applied each game (0x36, never saved to the blaster). HP itself is set just after start().
+    if (b.attr) b.send(loadout(b));   // per-player power handicap: damage/maxHP/reload, re-applied each game (0x36, never saved to the blaster). HP itself is set just after start().
   }
   async function start() {
     if (MODES[modeId].arena) { arena.askMotion(); arena.begin(); }   // must come first: phones only allow motion straight from a tap
@@ -362,7 +367,7 @@ function host() {
     game = new Game(modeId, list, settings(), {
       team: (p, hw) => { if (phase === "live") blasterOf(p)?.setTeam(hw); },
       stop: p => { if (phase === "live") blasterOf(p)?.stop(); }, say, feed: addFeed, signal: () => beep(1500, 350) });
-    for (const b of list) { const p = inGame(b); b.boosted = false; p.maxHP = p.hp = game.mode.topUp ? TOP_UP : (b.power && handicapHP(b.power)) || b.maxHP; p.ammo = b.maxAmmo; b.last = null; b.lastReload = 0; p.nades = (game.mode.solo || game.mode.test) ? 0 : GRENADES_PER; }
+    for (const b of list) { const p = inGame(b); b.boosted = false; p.maxHP = p.hp = startHP(b) ?? b.maxHP; p.ammo = b.maxAmmo; b.last = null; b.lastReload = 0; p.nades = (game.mode.solo || game.mode.test) ? 0 : GRENADES_PER; }
     lobby(); draw();
     await keepAwake();
     await Promise.all(list.map(b => arm(b, inGame(b), game.secs)));
@@ -373,7 +378,7 @@ function host() {
     phase = "live"; startAt = Date.now(); beep(1400, 400); addFeed("Go!");
     if (list.some(b => inGame(b).nades)) addFeed("Double-tap reload to throw a grenade");
     list.forEach(b => b.start());
-    list.forEach(b => { const hp = game.mode.topUp ? TOP_UP : b.power && handicapHP(b.power); if (hp) b.send([0x39, hp]); moment(b, "start"); });   // set the boosted starting health after start, so the game-start reset doesn't wipe it
+    list.forEach(b => { const hp = startHP(b); if (hp) b.send([0x39, hp]); moment(b, "start"); });   // set the boosted starting health after start, so the game-start reset doesn't wipe it
     lobby(); loop(my);
   }
   async function loop(my) {

@@ -24,6 +24,9 @@ export const HANDICAPS = [
 export const handicap = (attr, level) => settings(attr, HANDICAPS[level]?.c || {});   // always returns a 0x36, so level 0 resets to factory
 export const handicapHP = level => HANDICAPS[level]?.c?.[MAXHP] ?? null;
 
+// Default built-in sound for each weapon, from the hardware sound catalog. Overridable per weapon in the Lab.
+export const DEFAULT_SOUNDS = { machine: 34, charge: 37, sweep: 35, blast: 23, grenade: 33 };
+
 export class Power {   // cb: send(blaster, bytes), say(text), end(summary)
   constructor(kind, b, all, secs, now, cb) {
     Object.assign(this, { kind, b, all, cb, secs, stage: "on", until: now + secs * 1000, quiet: now, shots: 0, pulls: 0, hits: 0, tagged: new Set(), splashed: new Map(), times: [], over: false });

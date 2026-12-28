@@ -1,7 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=18";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=18";
-import { makeLab } from "./lab.js?v=18";
-import { HANDICAPS, handicap, handicapHP } from "./powers.js?v=18";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=21";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=21";
+import { makeLab } from "./lab.js?v=21";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=21";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -243,7 +243,7 @@ function host() {
       if (vb) { vb.last = s.pid; vb.send([0x39, newHP]); }   // 0 makes a real blaster report 0x3E (down), credited to the thrower via b.last
       hitCount++;
     }
-    const gs = store.get("soundroles", {}).grenade;   // built-in explosion sound assigned in the Lab, if any
+    const gs = store.get("soundroles", {}).grenade ?? DEFAULT_SOUNDS.grenade;   // built-in explosion sound (Lab assignment, else default)
     if (gs != null) shooterB.send([0x4E, gs, 1]);
     addFeed(`💣 ${s.name} threw a grenade — ${hitCount} hit${hitCount === 1 ? "" : "s"}!${s.nades ? "" : " (last one)"}`);
     beep(1500, 300); say(`${s.name}'s grenade!`); draw();

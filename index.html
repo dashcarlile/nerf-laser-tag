@@ -1,22 +1,42 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>Nerf Laser Tag</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css?v=27"></head>
+<title>AlphaPoint</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css?v=28">
+<style>
+/* clone shell: separate HUD screens + bottom nav, wrapped around the real app sections */
+body{padding-bottom:86px}
+.lobby .screen{display:none}
+.lobby .screen.on{display:block;animation:fade .2s both}
+@keyframes fade{from{opacity:0;transform:translateY(8px)}}
+#nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:linear-gradient(0deg,rgba(7,10,13,.98),rgba(7,10,13,.82));border-top:1px solid var(--line)}
+body:not([data-phase=lobby]) #nav{display:none}
+#nav button{flex:1;background:none;border:0;color:var(--dim);font:inherit;font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:1px;padding:8px 2px;cursor:pointer;display:grid;justify-items:center;gap:4px;clip-path:none;min-height:0}
+#nav button.on{color:var(--orange)}#nav button.on svg{filter:drop-shadow(0 0 7px rgba(255,106,31,.9))}
+#nav svg{width:22px;height:22px}
+.lobby h2:first-child{margin-top:14px}
+</style>
+</head>
 <body>
-<header class="host"><h1><span class="a">Nerf</span> Laser Tag</h1><label class="check"><input type="checkbox" id="sound"> Sound and announcer</label><button class="quiet" id="tvbtn">Open TV scoreboard</button></header>
+<header class="host"><h1><span class="a">Alpha</span>Point</h1><label class="check"><input type="checkbox" id="sound"> Sound and announcer</label><button class="quiet" id="tvbtn">Open TV scoreboard</button></header>
 <main>
   <section class="lobby host">
-    <h2>Players</h2>
-    <p class="help">Hold the trigger while you switch a blaster on, then add it here.</p>
-    <div class="row"><button id="add">Add blaster</button><button class="quiet" id="all">Not listed? Show all devices</button><button class="quiet" id="bot">Add practice bot</button><button class="quiet" id="labbtn">Blaster Lab</button><button class="quiet" id="shuffle">Shuffle teams</button></div>
-    <p id="note" class="note" role="status" hidden></p>
-    <ul id="players"></ul>
-    <label class="vol">Blaster volume <input type="range" id="volume" min="0" max="31"></label>
-    <h2>Game</h2>
-    <div id="modes"></div>
-    <p id="how" class="help"></p>
-    <div id="settings"></div>
-    <button id="start" class="big"></button>
-    <h2>Leaderboard</h2><div id="hall"></div>
+    <!-- SQUAD -->
+    <div class="screen on" id="scr-squad">
+      <h2>Squad</h2>
+      <p class="help">Hold the trigger while you switch a blaster on, then add it here.</p>
+      <div class="row"><button id="add">Add blaster</button><button class="quiet" id="all">Not listed? Show all devices</button><button class="quiet" id="bot">Add practice bot</button><button class="quiet" id="shuffle">Shuffle teams</button></div>
+      <p id="note" class="note" role="status" hidden></p>
+      <ul id="players"></ul>
+      <label class="vol">Blaster volume <input type="range" id="volume" min="0" max="31"></label>
+    </div>
+    <!-- MISSIONS -->
+    <div class="screen" id="scr-missions">
+      <h2>Mission Select</h2>
+      <div id="modes"></div>
+      <p id="how" class="help"></p>
+      <div id="settings"></div>
+      <button id="start" class="big"></button>
+      <h2>Leaderboard</h2><div id="hall"></div>
+    </div>
   </section>
   <section id="lab" class="host"></section>
   <section id="stage" aria-label="Scoreboard"></section>
@@ -25,7 +45,23 @@
     <div class="row"><button id="skip" class="quiet">Finish without them</button><button id="end" class="quiet">End game</button><button id="again">Play again</button><button id="back" class="quiet">Back to lobby</button></div>
     <div id="rejoin" class="row"></div>
   </section>
+  <button id="labbtn" hidden></button>
 </main>
 <div id="range" hidden></div>
-<script type="module" src="js/app.js?v=27"></script>
+<nav id="nav" class="host">
+  <button data-nav="scr-squad" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M15.5 20c0-2.2 1.3-4 3.5-4s3.5 1.8 3.5 4"/></svg>Squad</button>
+  <button data-nav="scr-missions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Missions</button>
+  <button data-nav="lab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h3l2-6 4 14 3-9 2 4h4"/></svg>Sound Lab</button>
+</nav>
+<script>
+// Bottom-nav: swap lobby screens; Sound Lab opens the real Blaster Lab.
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-nav]'); if (!b) return;
+  if (b.dataset.nav === 'lab') { document.getElementById('labbtn').click(); return; }
+  document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.lobby .screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.nav));
+  scrollTo(0, 0);
+});
+</script>
+<script type="module" src="js/app.js?v=28"></script>
 </body></html>

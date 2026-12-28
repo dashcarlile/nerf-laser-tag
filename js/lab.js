@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=27";
+import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=28";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -66,7 +66,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
   const el = document.getElementById("lab"), scr = document.getElementById("range"), $ = q => el.querySelector(q);
   let hand = 0, firing = false, busy = false, log = [], pending = null, shots = new Shots(), beam = null, duck = null, targets = [], timer = 0, last = "", noise = "", wantLanes = 1;
   let power = null, powTimer = 0, restart = false;
-  let flashCol = 0, flashN = 3, soundIdx = 0, flashing = false, wstep = -1, bursting = false, burstSecs = 5, burstGap = 110;
+  let flashCol = 0, flashN = 3, soundIdx = 0, flashing = false, wstep = -1, bursting = false, burstSecs = 5, burstGap = 110, seq = [];
   let remote = false, pick = 0, pickTimer = 0;   // "pick a game with the blaster": trigger = next, pause (or reload) = choose
   const PICKLIST = modes.length ? modes : ["Free-for-All", "Team Battle", "Tag", "Zombie Outbreak"];
   const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -121,9 +121,11 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
       <div class="row">${[0, 1, 2, 3, 4].map(i => btn(`pack:${i}`, `Pack ${i}`)).join("")}</div>
       <h2>Catalog the gun's sounds</h2><p class="help">Play each built-in sound by number, jot down what it is, and assign the good ones to a weapon. The weapon then plays that real sound when you use it — no hardware needed. Turn shooting on first. There are about 47 real sounds; higher numbers just repeat them.</p>
       <div class="row"><button class="quiet" data-do="sdn" aria-label="Lower number">−</button><span class="pill">Sound ${soundIdx}</span><button class="quiet" data-do="sup" aria-label="Higher number">+</button><button data-do="splay" ${b?.up ? "" : "disabled"}>Play ${soundIdx}</button></div>
-      <p class="help">Or string it: plays sound ${soundIdx} over and over from the phone to make a long, held sound (like a steady machine gun). The gap sets how much of the sound you hear before it restarts — a tight gap repeats fast (you hear just the start, a rattle), a wide gap lets more of each sound play (slow pulses, chugs, booms).</p>
-      <div class="row"><label>Gap <input type="range" data-pick="bgap" min="40" max="600" step="10" value="${burstGap}" style="vertical-align:middle"></label><span class="pill">${burstGap} ms</span></div>
+      <p class="help">Or string it — play sound ${soundIdx} over and over to make one long, held sound. Cut length sets how much of each clip plays before it restarts: short = a fast rattle (just the attack), long = slow pulses, chugs, booms. (The blaster always plays a clip from its start, so this trims the end, not the beginning.)</p>
+      <div class="row"><label>Cut length <input type="range" data-pick="bgap" min="40" max="600" step="10" value="${burstGap}" style="vertical-align:middle"></label><span class="pill">${burstGap} ms</span></div>
       <div class="row"><label>Hold for <select data-pick="bsecs">${[1, 2, 3, 5].map(n => `<option value="${n}" ${n === burstSecs ? "selected" : ""}>${n}s</option>`).join("")}</select></label><button data-do="sburst" ${b?.up ? "" : "disabled"}>${bursting ? "Stop" : `String sound ${soundIdx}`}</button></div>
+      <p class="help">Hodge-podge — build a chain of different sounds and loop them, each cut to the length above. Mix and match to make a new effect.</p>
+      <div class="row"><button class="quiet" data-do="seqadd">+ Add ${soundIdx} to chain</button>${seq.length ? `<span class="pill">${seq.join(" · ")}</span><button class="quiet" data-do="seqclear">Clear</button><button data-do="seqplay" ${b?.up && !bursting ? "" : "disabled"}>Play chain</button>` : `<span class="help">chain is empty</span>`}</div>
       <div class="row"><input type="text" data-pick="snote" placeholder="What is this sound? e.g. machine gun" value="${esc(soundNotes[soundIdx] || "")}" style="flex:1"></div>
       <p class="help">Tap a weapon to give it sound ${soundIdx} — it plays straight away so you hear it as that weapon. Not right? Change the number and tap again.</p>
       <div class="row">${Object.entries(ROLE_LABELS).map(([k, n]) => `<button class="quiet" data-role="${k}">${n}${soundRoles[k] === soundIdx ? " ✓" : ""}</button>`).join("")}</div>
@@ -302,6 +304,9 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     if (d === "sup") { soundIdx = Math.min(255, soundIdx + 1); return render(); }
     if (d === "splay") { await setFiring(true); me()?.send([0x4E, soundIdx, 1]); tell(`Played sound ${soundIdx} — listen`); return; }
     if (d === "sburst") { if (bursting) { bursting = false; return render(); } await setFiring(true); return burst(); }
+    if (d === "seqadd") { seq.push(soundIdx); tell(`Chain: ${seq.join(" · ")}`); return render(); }
+    if (d === "seqclear") { seq = []; return render(); }
+    if (d === "seqplay") { if (bursting) { bursting = false; return render(); } await setFiring(true); return playSeq(); }
     if (t.dataset.role) {
       const k = t.dataset.role;
       soundRoles[k] = soundIdx; store.set("soundroles", soundRoles);
@@ -317,6 +322,13 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     render();
   });
   function setNoise(v) { noise = v; for (const b of blasters) b.setVolume(v ? 0 : store.get("volume", 31)); }
+  async function playSeq() {   // loop a hand-built chain of sounds, each cut to the same length, to hodge-podge a new effect
+    const b = me(); if (!b?.up || bursting || !seq.length) return;
+    bursting = true; tell(`Playing chain ${seq.join(" · ")} for ${burstSecs}s`); render();
+    const end = Date.now() + burstSecs * 1000;
+    for (let i = 0; Date.now() < end && bursting && b.up; i++) { b.send([0x4E, seq[i % seq.length], 1]); await sleep(burstGap); }
+    bursting = false; render();
+  }
   async function burst() {   // string one built-in sound rapidly from the phone to fake a long, sustained noise (e.g. a steady machine gun)
     const b = me(); if (!b?.up || bursting) return;
     bursting = true; tell(`Stringing sound ${soundIdx} (${burstGap} ms gap) for ${burstSecs}s`); render();

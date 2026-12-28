@@ -1,4 +1,4 @@
-import { WHEN, WHO } from "./rules.js?v=40";
+import { WHEN, WHO } from "./rules.js?v=42";
 // Power-ups, for the Blaster Lab and for games.
 // They change a blaster's settings with 0x36 only. 0x57, which would save them for good, is never sent.
 export const POWERS = {
@@ -31,14 +31,14 @@ export const handicapHP = level => HANDICAPS[level]?.c?.[MAXHP] ?? null;
 // Default built-in sound for each weapon, from the hardware sound catalog. Overridable per weapon in the Lab.
 export const DEFAULT_SOUNDS = { machine: 34, charge: 37, sweep: 35, blast: 23, grenade: 33 };
 
-// Power-ups people make themselves: { id, name, kind, secs, dmg (0 = the blaster's own), sound (null = the usual one), sound2 (plays next, or null), rep (repeats while firing), gap (ms from one sound to the next),
+// Power-ups people make themselves: { id, name, kind, secs, dmg (0 = the blaster's own), sound (null = the usual one), sound2 (plays next, or null), endSound (plays when time runs out, or null), rep (repeats while firing), gap (ms from one sound to the next),
 // game ("any" or a mode), when + n (see rules.js), who (for the timed ones) }.
 export const KINDS = { machine: "Rapid fire, starts right away", sweep: "Rapid fire, starts on the first shot", charge: "Charge up, then one big shot" };
 export function cleanPower(x) {
   const name = typeof x?.name === "string" ? x.name.trim().slice(0, 20) : "", num = (v, lo, hi, d) => v != null && v !== "" && Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d;
   if (!name || !Object.hasOwn(KINDS, x.kind) || !/^\w{1,20}$/.test(x.id)) return null;
   const when = Object.hasOwn(WHEN, x.when) ? x.when : "tap", n = WHEN[when].n;
-  return { id: x.id, name, kind: x.kind, secs: num(x.secs, 3, 60, 10), dmg: num(x.dmg, 0, 10, 0), sound: num(x.sound, 0, 40, null), gap: num(x.gap, 40, 1500, 90), sound2: num(x.sound2, 0, 40, null), rep: x.rep !== false && x.rep !== "",
+  return { id: x.id, name, kind: x.kind, secs: num(x.secs, 3, 60, 10), dmg: num(x.dmg, 0, 10, 0), sound: num(x.sound, 0, 40, null), gap: num(x.gap, 40, 1500, 90), sound2: num(x.sound2, 0, 40, null), endSound: num(x.endSound, 0, 40, null), rep: x.rep !== false && x.rep !== "",
     game: /^\w{1,20}$/.test(x.game) ? x.game : "any", when, n: n ? num(x.n, n[2], n[3], n[1]) : 0, who: Object.hasOwn(WHO, x.who) ? x.who : "all" };
 }
 // Everything that can be given to a player. Area blast is left out of games: real blasters ignored the phone's hits when tested.
@@ -64,12 +64,12 @@ export class Power {   // cb: send(blaster, bytes), say(text), end(summary). o: 
     if (this.stage === "charging" && now - this.quiet >= 3000) {
       this.stage = "charged"; this.until = now + 30000; this.change({ [DAMAGE]: 10, [RELOAD]: 10, ...this.dmg }); this.cb.say("Charged!");
     }
-    if (this.rattles && this.shots > 0 && now - this.quiet < 400) {   // keep re-triggering the sound while firing, for one continuous rattle
+    if (now >= (this.b.hushShots ?? 0) && this.rattles && this.shots > 0 && now - this.quiet < 400) {   // keep re-triggering the sound while firing, for one continuous rattle
       const snd = this.cb.sound?.(this.kind);
       if (snd != null && now - this.rattledAt >= (this.o.gap ?? 90)) { this.rattledAt = now; this.cb.send(this.b, [0x4E, this.o.sound2 != null && this.step++ % 2 ? this.o.sound2 : snd, 1]); }
     } else this.step = 0;
     if (this.nextAt != null && now >= this.nextAt) { this.nextAt = null; this.cb.send(this.b, [0x4E, this.o.sound2, 1]); }
-    if (now >= this.until) this.finish();
+    if (now >= this.until) this.finish(now);
   }
   heard(b, d, now) {
     if (this.over) return;
@@ -90,10 +90,11 @@ export class Power {   // cb: send(blaster, bytes), say(text), end(summary). o: 
       if (this.kind === "blast") for (const x of this.all) if (x !== b && x !== this.b && x.up) { this.splashed.set(x, now + 1500); this.cb.send(x, [0x5A, this.b.pid, 2, 2, 0, 0]); }
     }
   }
-  finish() {
+  finish(ranOut) {   // ranOut: the time, if it ended by itself rather than with the game
     if (this.over) return;
     this.over = true;
     if (this.b.boosted) this.change({});
+    if (ranOut && this.o.endSound != null) { this.b.hushShots = ranOut + 1000; this.cb.send(this.b, [0x4E, this.o.endSound, 1]); }   // the next shots stay quiet for a second so it can be heard
     const gaps = this.times.slice(1).map((t, i) => t - this.times[i]);
     this.cb.end(`${this.shots} shots from ${this.pulls} trigger pulls, ${this.hits} hits, ${this.tagged.size} players hit${gaps.length ? `, fastest gap ${Math.min(...gaps)} ms` : ""}`);
   }

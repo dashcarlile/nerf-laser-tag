@@ -1,6 +1,6 @@
 // Saved settings: everything a player chose, with undo, reset and copy/load. Scores and test results are saved too, but none of these touch them.
-import { cleanPower, HANDICAPS } from "./powers.js?v=40";
-import { PHONE_SOUNDS } from "./blaster.js?v=40";
+import { cleanPower, HANDICAPS } from "./powers.js?v=42";
+import { PHONE_SOUNDS, MOMENTS } from "./blaster.js?v=42";
 
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -11,6 +11,7 @@ export function clean(k, v) {
   if (k === "sound") return typeof v === "boolean" ? v : undefined;
   if (k === "powerups") return Array.isArray(v) ? v.map(cleanPower).filter(Boolean) : undefined;
   if (!isObj(v)) return undefined;
+  if (k === "moments") return Object.fromEntries(Object.entries(v).filter(([m, i]) => Object.hasOwn(MOMENTS, m) && int(i, 0, 40)));
   if (k === "soundnotes") return Object.fromEntries(Object.entries(v).filter(([i, t]) => /^\d{1,3}$/.test(i) && typeof t === "string").map(([i, t]) => [i, t.slice(0, 60)]));
   if (/^set:\w+$/.test(k)) return Object.fromEntries(Object.entries(v).filter(([n, x]) => /^\w+$/.test(n) && int(x, 0, 100)));
   if (/^b:.+/.test(k)) return {
@@ -20,8 +21,8 @@ export function clean(k, v) {
     ...(/^\d+$/.test(v.sound2) && +v.sound2 <= 40 ? { sound2: String(v.sound2) } : {}), ...((typeof v.rep === "boolean" ? v.rep : int(v.gap, 40, 1500)) ? { rep: true } : typeof v.rep === "boolean" && v.gap ? { rep: false } : {}),   // before there was a Repeat choice, a cut length meant repeating
   };
 }
-const tracked = k => /^(volume|labsecs|sound|powerups|soundnotes|set:\w+|b:.+)$/.test(k);
-const what = k => k === "powerups" ? "power-ups" : k === "volume" ? "volume" : k === "sound" ? "sound on/off" : k === "labsecs" ? "power-up seconds" : k === "soundnotes" ? "sound names" : k.startsWith("set:") ? "mission settings" : "blaster setup";
+const tracked = k => /^(volume|labsecs|sound|powerups|soundnotes|moments|set:\w+|b:.+)$/.test(k);
+const what = k => k === "powerups" ? "power-ups" : k === "volume" ? "volume" : k === "moments" ? "game sounds" : k === "sound" ? "sound on/off" : k === "labsecs" ? "power-up seconds" : k === "soundnotes" ? "sound names" : k.startsWith("set:") ? "mission settings" : "blaster setup";
 
 export function makeStore(ls, clock = Date.now) {
   const P = "nerf:";

@@ -1,10 +1,11 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=40";
-import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=40";
-import { makeLab } from "./lab.js?v=40";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, settings as settings36 } from "./powers.js?v=40";
-import { makeArena } from "./arena.js?v=40";
-import { Rules } from "./rules.js?v=40";
-import { makeStore, clean } from "./settings.js?v=40";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=42";
+import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=42";
+import { makeLab } from "./lab.js?v=42";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, settings as settings36 } from "./powers.js?v=42";
+import { makePhone } from "./phonesound.js?v=42";
+import { makeArena } from "./arena.js?v=42";
+import { Rules } from "./rules.js?v=42";
+import { makeStore, clean } from "./settings.js?v=42";
 
 const $ = id => document.getElementById(id);
 
@@ -158,6 +159,13 @@ function host() {
   const arena = makeArena({ el: $("arena"), beep, clock, end: () => $("end").click(), state: () => ({ game, phase, count, t: phase === "live" ? (Date.now() - startAt) / 1000 : 0 }),
     fire() { const p = game.players[0]; p.shots++; gun("ray"); game.shot(p.id, (Date.now() - startAt) / 1000); } });   // tapping the screen fires too
 
+  // The sound chosen for a moment in the game, instead of the blaster's own
+  function moment(b, k) {
+    const i = store.get("moments", {})[k]; if (i == null || !b?.up) return;
+    if (k === "down") b.hushShots = Date.now() + 600;   // so a last shot doesn't cover it
+    b.send([0x4E, i, 1]);
+  }
+
   // ---------- blasters ----------
   const on = {
     report(b, d) {
@@ -168,9 +176,9 @@ function host() {
       const c = d[0];
       for (const pw of [...powers.values()]) pw.heard(b, d, Date.now());
       if (phase === "live") {
-        if (c === 0x30) { b.saw(d[2], "h"); b.last = d[2]; game.hit(b.id, d[2], d[4], d[1]); if (game.mode.topUp && d[4] > 0) { b.send([0x39, p.maxHP]); p.hp = p.maxHP; } }
-        else if (c === 0x3E) { if (b.last) b.saw(b.last, "e"); game.kill(b.id, d.length > 2 && p.startLives !== NO_LIMIT ? d[2] : null, b.last); b.last = null; beep(300, 250); }
-        else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; }
+        if (c === 0x30) { b.saw(d[2], "h"); b.last = d[2]; game.hit(b.id, d[2], d[4], d[1]); if (game.mode.topUp && d[4] > 0) { b.send([0x39, p.maxHP]); p.hp = p.maxHP; } if (d[4] > 0) moment(b, "hit"); }
+        else if (c === 0x3E) { if (b.last) b.saw(b.last, "e"); game.kill(b.id, d.length > 2 && p.startLives !== NO_LIMIT ? d[2] : null, b.last); b.last = null; beep(300, 250); moment(b, "down"); }
+        else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; moment(b, "back"); }
         else if (c === 0x52) { const now = Date.now(); if (p.nades > 0 && b.lastReload && now - b.lastReload < 700) { b.lastReload = 0; throwNade(b, p); } else b.lastReload = now; }
       }
       if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { if (!powers.has(b) || b.phone) b.playSound(gun); p.shots++; if (game.mode.arena) arena.aim(); game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
@@ -218,7 +226,7 @@ function host() {
     if (x.when) say(`${b.name}!`);
     powers.set(b, new Power(x.kind, b, blasters.filter(inGame), x.secs ?? 15, Date.now(), { say, sound: k => x.sound ?? DEFAULT_SOUNDS[k], send: (y, bytes) => y.send(bytes),
       end: () => { powers.delete(b); if (phase === "live") { addFeed(`${b.name}'s ${x.name} ran out`); lobby(); } } },
-      { name: x.name, dmg: x.dmg, gap: x.gap, sound2: x.sound2, rep: x.rep, base: handicap(b.attr, b.power || 0), custom: !!x.when }));
+      { name: x.name, dmg: x.dmg, gap: x.gap, sound2: x.sound2, rep: x.rep, endSound: x.endSound, base: handicap(b.attr, b.power || 0), custom: !!x.when }));
     lobby(); return true;
   }
   const endPowers = () => { for (const pw of [...powers.values()]) pw.finish(); };
@@ -365,7 +373,7 @@ function host() {
     phase = "live"; startAt = Date.now(); beep(1400, 400); addFeed("Go!");
     if (list.some(b => inGame(b).nades)) addFeed("Double-tap reload to throw a grenade");
     list.forEach(b => b.start());
-    list.forEach(b => { const hp = game.mode.topUp ? TOP_UP : b.power && handicapHP(b.power); if (hp) b.send([0x39, hp]); });   // set the boosted starting health after start, so the game-start reset doesn't wipe it
+    list.forEach(b => { const hp = game.mode.topUp ? TOP_UP : b.power && handicapHP(b.power); if (hp) b.send([0x39, hp]); moment(b, "start"); });   // set the boosted starting health after start, so the game-start reset doesn't wipe it
     lobby(); loop(my);
   }
   async function loop(my) {
@@ -383,7 +391,7 @@ function host() {
     phase = "ending"; endPowers(); if (!quiet) beep(500, 600); lobby(); draw();
     const list = blasters.filter(inGame), done = new Set();
     while (done.size < list.length && !skip && run === my) {
-      await Promise.all(list.filter(b => b.up && !done.has(b)).map(async b => { await (quiet ? b.quietStop() : b.stop()); await catchUp(b); if (b.up) done.add(b); }));
+      await Promise.all(list.filter(b => b.up && !done.has(b)).map(async b => { await (quiet ? b.quietStop() : b.stop()); if (!quiet) moment(b, "end"); await catchUp(b); if (b.up) done.add(b); }));
       if (done.size < list.length) { lobby(); await sleep(400); }
     }
     if (run !== my) return;
@@ -405,7 +413,7 @@ function host() {
   }
   function toLobby() { run++; phase = "lobby"; endPowers(); blasters.forEach(b => b.quietStop()); game = null; phase = "lobby"; window.speechSynthesis?.cancel(); lock?.release?.(); lobby(); }
 
-  const lab = makeLab({ blasters, store, esc, beep, gun, say, keep: b => keep(b), reload, games: Object.entries(MODES).filter(([, m]) => !m.solo).map(([id, m]) => [id, m.name]), leave: toLobby, modes: Object.values(MODES).map(m => m.name) });
+  const lab = makeLab({ phone: makePhone(() => { const A = window.AudioContext || window.webkitAudioContext; if (A) { audio ||= new A(); audio.resume?.(); } return audio; }), blasters, store, esc, beep, gun, say, keep: b => keep(b), reload, games: Object.entries(MODES).filter(([, m]) => !m.solo).map(([id, m]) => [id, m.name]), leave: toLobby, modes: Object.values(MODES).map(m => m.name) });
   $("labbtn").onclick = () => { phase = "lab"; keepAwake(); lobby(); lab.open(); scrollTo(0, 0); };
 
   // ---------- controls ----------

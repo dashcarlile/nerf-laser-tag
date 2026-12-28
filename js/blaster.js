@@ -15,6 +15,7 @@ export const chooseBlaster = showAll => navigator.bluetooth.requestDevice(showAl
   ? { acceptAllDevices: true, optionalServices: [SVC] }
   : { filters: [{ services: [SVC] }, { namePrefix: "Nerf" }], optionalServices: [SVC] });
 
+export const MOMENTS = { start: "Game starts", end: "Game ends", hit: "Getting hit", down: "Knocked out", back: "Respawn" };   // moments that can have their own sound on every blaster
 export const PHONE_SOUNDS = { ray: "Ray gun", shotgun: "Shotgun", quack: "Quack" };   // made by us, not from Nerf's app
 
 // Blasters this browser was already allowed to use, or null if it doesn't keep track
@@ -92,6 +93,7 @@ export class Blaster {
   setPhone(v) { this.phone = v; return this.setVolume(this.volume); }
   playSound(phone) {   // on every shot and for the Lab's preview: the phone sound if there is one, else the chosen gun sound ("" = its own)
     if (this.phone) return phone(this.phone);
+    if (Date.now() < (this.hushShots ?? 0)) return;
     return this.play(this);
   }
   play({ sound, sound2, gap, rep }, ms = 400) {   // one sound or two in a row, once or repeating for `ms`. gap: ms from the start of one to the start of the next

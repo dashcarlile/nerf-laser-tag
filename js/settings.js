@@ -1,6 +1,6 @@
 // Saved settings: everything a player chose, with undo, reset and copy/load. Scores and test results are saved too, but none of these touch them.
-import { cleanPower, HANDICAPS } from "./powers.js?v=39";
-import { PHONE_SOUNDS } from "./blaster.js?v=39";
+import { cleanPower, HANDICAPS } from "./powers.js?v=40";
+import { PHONE_SOUNDS } from "./blaster.js?v=40";
 
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);
@@ -16,7 +16,8 @@ export function clean(k, v) {
   if (/^b:.+/.test(k)) return {
     ...(typeof v.name === "string" && v.name ? { name: v.name.slice(0, 16) } : {}), ...(int(v.team, 0, 3) ? { team: v.team } : {}),
     power: int(v.power, 0, HANDICAPS.length - 1) ? v.power : 0,
-    sound: /^\d+$/.test(v.sound) && +v.sound <= 40 ? String(v.sound) : "", phone: Object.hasOwn(PHONE_SOUNDS, v.phone) ? v.phone : "", ...(int(v.gap, 40, 600) ? { gap: v.gap } : {}),
+    sound: /^\d+$/.test(v.sound) && +v.sound <= 40 ? String(v.sound) : "", phone: Object.hasOwn(PHONE_SOUNDS, v.phone) ? v.phone : "", ...(int(v.gap, 40, 1500) ? { gap: v.gap } : {}),
+    ...(/^\d+$/.test(v.sound2) && +v.sound2 <= 40 ? { sound2: String(v.sound2) } : {}), ...((typeof v.rep === "boolean" ? v.rep : int(v.gap, 40, 1500)) ? { rep: true } : typeof v.rep === "boolean" && v.gap ? { rep: false } : {}),   // before there was a Repeat choice, a cut length meant repeating
   };
 }
 const tracked = k => /^(volume|labsecs|sound|powerups|soundnotes|set:\w+|b:.+)$/.test(k);

@@ -29,7 +29,7 @@ export const nearby = (dev, ms = 10000) => new Promise((yes, no) => {   // some 
 export class Blaster {
   constructor(dev, on) {   // on: { report(b, bytes), link(b, up) }
     Object.assign(this, { dev, on, id: dev?.id, up: false, want: true, q: Promise.resolve(), waiters: [],
-      type: null, maxHP: 10, maxAmmo: 10, battery: null, volume: 31, sound: "", phone: "", gap: 0, holdEnd: 0, pid: 0, base: {}, seen: {} });
+      type: null, maxHP: 10, maxAmmo: 10, battery: null, volume: 31, sound: "", sound2: "", rep: false, phone: "", gap: 0, holdEnd: 0, pid: 0, base: {}, seen: {} });
     this.onValue = e => { const v = e.target.value; this.receive(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice()); };
     dev?.addEventListener("gattserverdisconnected", () => {
       if (!this.up) return;
@@ -92,22 +92,30 @@ export class Blaster {
   setPhone(v) { this.phone = v; return this.setVolume(this.volume); }
   playSound(phone) {   // on every shot and for the Lab's preview: the phone sound if there is one, else the chosen gun sound ("" = its own)
     if (this.phone) return phone(this.phone);
-    if (this.sound === "") return;
-    if (this.gap) return this.hold(400);   // runs on while shots keep coming
-    return this.send([0x4E, +this.sound, 1]);   // the 1 cuts off whatever the blaster is already playing
+    return this.play(this);
   }
-  async hold(ms) {   // restart the sound every `gap` ms, so a short one turns into one held noise
+  play({ sound, sound2, gap, rep }, ms = 400) {   // one sound or two in a row, once or repeating for `ms`. gap: ms from the start of one to the start of the next
+    const list = [sound, sound2].filter(x => x != null && x !== "").map(Number);
+    if (!list.length) return;
+    if (rep) return this.hold(list, gap || 110, ms);   // runs on while shots keep coming
+    clearTimeout(this.next);
+    if (list[1] != null) this.next = setTimeout(() => this.send([0x4E, list[1], 1]), gap || 110);
+    return this.send([0x4E, list[0], 1]);   // the 1 cuts off whatever the blaster is already playing
+  }
+  async hold(list, gap, ms) {   // start the next sound every `gap` ms, so a short one turns into one held noise
     this.holdEnd = Math.max(this.holdEnd, Date.now() + ms);
+    this.held = { list, gap };
     if (this.holding) return;
     this.holding = true;
-    while (this.up && Date.now() < this.holdEnd && this.gap && this.sound !== "" && !this.phone) {
-      await this.send([0x4E, +this.sound, 1]);   // sending takes 40 ms itself
-      await sleep(Math.max(0, this.gap - 40));
+    for (let i = 0; this.up && Date.now() < this.holdEnd && !this.phone; i++) {
+      await this.send([0x4E, this.held.list[i % this.held.list.length], 1]);   // sending takes 40 ms itself
+      await sleep(Math.max(0, this.held.gap - 40));
     }
     this.holding = false;
   }
+  cutSound() { this.holdEnd = 0; clearTimeout(this.next); }   // drop any sound still to come
   setTeam(t) { return this.send([0x3D, t]); }
-  stop() { this.holdEnd = 0; return this.send([0x42]); }
+  stop() { this.cutSound(); return this.send([0x42]); }
   quietStop() {   // muted long enough to swallow the end-of-game sound
     this.send([0x5B, 0]); clearTimeout(this.hush);
     this.hush = setTimeout(() => { this.hush = null; this.setVolume(this.volume); }, 4000);

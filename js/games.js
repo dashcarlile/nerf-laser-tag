@@ -1,4 +1,4 @@
-import { dirOf, angle } from "./look.js?v=39";
+import { dirOf, angle } from "./look.js?v=40";
 // Rules engine: no Bluetooth and no page code in here, so every game can be tested without blasters.
 // To add a mini game, add an entry to MODES. Hooks: setup, hit, kill, respawn, tick, winner.
 

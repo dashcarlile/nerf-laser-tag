@@ -24,6 +24,7 @@ h2::after{content:"";flex:1;height:3px;background-image:linear-gradient(90deg,tr
 p{margin:0}
 main{max-width:1240px;margin:0 auto;padding:0 20px 60px}
 button,input,select{font:inherit;color:inherit}
+select,input[type=number]{color-scheme:dark}
 button{border:1px solid var(--orange);padding:11px 16px;min-height:44px;background:var(--orange);color:var(--ink);font-weight:800;text-transform:uppercase;letter-spacing:1px;cursor:pointer;clip-path:polygon(9px 0,100% 0,100% 100%,0 100%,0 9px)}
 button.quiet{background:var(--panel2);color:var(--text);border:1px solid var(--line);font-weight:700}
 button:hover{filter:brightness(1.12)}button:disabled{background:var(--panel);color:var(--dim);border-color:var(--line);cursor:default;filter:none}
@@ -112,7 +113,7 @@ button{touch-action:manipulation}
 .hbtn{width:100%;min-height:48px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;font-weight:800;text-transform:uppercase;letter-spacing:1px;padding:14px;cursor:pointer;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
 .hbtn.pri{background:var(--orange);color:var(--ink);border-color:var(--orange);box-shadow:0 0 22px -6px var(--orange)}
 .hbtn:disabled{opacity:.45;cursor:default;filter:none}
-.cut{margin-top:16px}.cut b{color:var(--text)}.cut input{display:block;width:100%;margin-top:8px;accent-color:var(--orange)}
+.gsnd+.gsnd{margin-top:16px}.cut b{color:var(--text)}.cut input{display:block;width:100%;margin-top:8px;accent-color:var(--orange)}
 .maker .gsnd{margin:0 0 14px}.maker input{display:block;width:100%;margin-top:8px;font-size:1.05rem}
 #powers .row button{width:auto;margin:0}
 .give{display:flex;flex-wrap:wrap;gap:10px;width:100%}.give select{flex:1;min-width:130px}

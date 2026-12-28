@@ -1,7 +1,7 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { WHEN, WHO } from "./rules.js?v=39";
-import { POWERS, KINDS, Power, settings, cleanPower, DEFAULT_SOUNDS } from "./powers.js?v=39";
-import { PHONE_SOUNDS } from "./blaster.js?v=39";
+import { WHEN, WHO } from "./rules.js?v=40";
+import { POWERS, KINDS, Power, settings, cleanPower, DEFAULT_SOUNDS } from "./powers.js?v=40";
+import { PHONE_SOUNDS } from "./blaster.js?v=40";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -115,8 +115,10 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, reload, ga
   const mine = () => store.get("powerups", []);
   const gameName = id => id === "any" ? "Any game" : games.find(([k]) => k === id)?.[1] ?? "A game that's gone";
   const opts = (list, on) => list.map(([k, n]) => `<option value="${k}" ${String(k) === String(on) ? "selected" : ""}>${esc(n)}</option>`).join("");
-  const cutText = g => g >= 40 ? `${g} ms, repeats while firing` : "Off, plays the whole sound";
-  const slider = (attr, g, min) => `<label class="gsnd cut">Cut length: <b>${cutText(g)}</b> <input type="range" ${attr} min="${min}" max="600" step="10" value="${g}"></label>`;
+  const cutText = g => `${g} ms`;
+  const soundBits = (at, x, rep = true) => `<label class="gsnd">Then play <select ${at("sound2")}><option value="">Nothing else</option>${soundList(x.sound2)}</select></label>
+      ${rep ? `<label class="gsnd">Repeat <select ${at("rep")}><option value="">No, once per shot</option><option value="1" ${x.rep ? "selected" : ""}>Yes, while firing</option></select></label>` : ""}
+      <label class="gsnd cut">Cut length: <b>${cutText(x.gap || 110)}</b> <input type="range" ${at("gap")} min="40" max="1500" step="10" value="${x.gap || 110}"></label>`;
   const describe = x => `${KINDS[x.kind]}${x.kind === "charge" ? "" : `, ${x.secs} seconds`}. ${x.when === "tap" ? "Only when you give it, in any game." : `${gameName(x.game)}: ${WHEN[x.when].say(x.n)}${WHEN[x.when].timed ? `, goes to ${WHO[x.who].toLowerCase()}` : ""}.`}`;
   function maker() {
     if (!draft) return `<div class="row"><button data-do="pnew">＋ Make a power-up</button></div>`;
@@ -125,7 +127,9 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, reload, ga
       <label class="gsnd">Name <input type="text" data-d="name" maxlength="20" value="${esc(x.name)}" placeholder="e.g. Hornet"></label>
       <label class="gsnd">What it does <select data-d="kind">${opts(Object.entries(KINDS), x.kind)}</select></label>
       <label class="gsnd">Sound <select data-d="sound"><option value="">The usual one</option>${soundList(x.sound)}</select></label>
-      ${x.kind === "charge" ? "" : `${slider('data-d="gap"', x.gap ?? 90, 40)}<label class="gsnd">Seconds it lasts <input type="number" data-d="secs" min="3" max="60" value="${esc(x.secs)}"></label>`}
+      ${soundBits(f => `data-d="${f}"`, x, x.kind !== "charge")}
+      <div class="row"><button class="quiet" data-do="phear" ${me()?.up && !me().phone ? "" : "disabled"}>▶ Hear it</button></div>
+      ${x.kind === "charge" ? "" : `<label class="gsnd">Seconds it lasts <input type="number" data-d="secs" min="3" max="60" value="${esc(x.secs)}"></label>`}
       <label class="gsnd">Damage per hit <select data-d="dmg">${opts([[0, x.kind === "charge" ? "Usual (10)" : "The blaster's own"], ...Array.from({ length: 10 }, (_, i) => [i + 1, String(i + 1)])], x.dmg)}</select></label>
       <label class="gsnd">When it kicks in <select data-d="when">${opts(Object.entries(WHEN).map(([k, v]) => [k, v.label]), x.when)}</select></label>
       ${w.n ? `<label class="gsnd">${w.n[0]} <input type="number" data-d="n" min="${w.n[2]}" max="${w.n[3]}" value="${esc(x.n)}"></label><label class="gsnd">In which game <select data-d="game">${opts([["any", "Any game"], ...games], x.game)}</select></label>` : ""}
@@ -149,10 +153,10 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, reload, ga
       ${b ? `<h2>Gun sound</h2>
       <div class="bay">
         <label class="gsnd">What ${esc(b.name)}'s blaster plays when it fires <select data-pick="gunsound"><option value="">Its own sound</option>${soundList(b.sound)}</select></label>
-        ${slider('data-pick="cut"', b.gap, 30)}
+        ${b.sound === "" ? "" : soundBits(f => `data-pick="${f}"`, b)}
         <div class="wave" id="labwave">${"<i></i>".repeat(13)}</div>
         <button class="hbtn pri" data-do="hear" ${b.up && b.sound !== "" && !b.phone ? "" : "disabled"}>▶ Hear it</button>
-        <p class="help">${b.phone ? `Muted right now: the phone is playing "${PHONE_SOUNDS[b.phone]}" instead. Set Phone sounds, at the bottom, to None.` : "Pick one and it plays. Slide Cut length right to turn it into a held sound: short is a fast rattle, long is slow pulses. Saved for this blaster and used in every game."}</p>
+        <p class="help">${b.phone ? `Muted right now: the phone is playing "${PHONE_SOUNDS[b.phone]}" instead. Set Phone sounds, at the bottom, to None.` : "Pick one and it plays. Cut length is how much you hear before the next sound starts: with Repeat on, short is a fast rattle and long is slow pulses. Saved for this blaster and used in every game."}</p>
       </div>` : ""}
       <h2>Guided test — one at a time</h2>
       ${wstep < 0 ? `<p class="help">Switch the blaster on with the trigger held, add it in the lobby, then run these one by one. Each step: tap the button, look at the blaster, tap Worked or Nope.</p>
@@ -253,7 +257,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, reload, ga
       x.send(bytes);
       if (bytes[0] === 0x36 && x.boosted) x.ask([0x35]).then(a => { const ok = a && bytes.slice(1, 8).every((v, i) => a[i + 1] === v); found[`${name} settings`] = ok ? "accepted" : a ? "refused" : "no answer"; tell(`${x.name}: new settings ${found[`${name} settings`]}`); save(); });
       if (bytes[0] === 0x36 && restart) x.stop().then(() => x.start());
-    }, end: text => { clearInterval(powTimer); power = null; found[name] = text; pending = `${name} (felt different)`; save(); beep(400, 300); render(); if (firing) setFiring(true); } }, { name, dmg: x?.dmg, gap: x?.gap, custom: !!x });
+    }, end: text => { clearInterval(powTimer); power = null; found[name] = text; pending = `${name} (felt different)`; save(); beep(400, 300); render(); if (firing) setFiring(true); } }, { name, dmg: x?.dmg, gap: x?.gap, sound2: x?.sound2, rep: x?.rep, custom: !!x });
     if (restart && !b.boosted) await b.start();
     powTimer = setInterval(() => { power?.tick(Date.now()); const p = $("#pow"); if (p && power) p.textContent = power.text(Date.now()); }, 30);
     render();
@@ -347,7 +351,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, reload, ga
     if (d || t.dataset.pedit || t.dataset.pdel) powMsg = setMsg = "";
     if (t.dataset.pedit) { draft = { ...mine().find(x => x.id === t.dataset.pedit) }; render(); $(".maker")?.scrollIntoView({ block: "center" }); return; }
     if (t.dataset.pdel) { const x = mine().find(x => x.id === t.dataset.pdel); store.set("powerups", mine().filter(y => y !== x && y.id !== x.id), `deleted ${x.name}`); if (draft?.id === x.id) draft = null; powMsg = `Deleted ${x.name}. To bring it back, tap Undo under Your settings.`; return render(); }
-    if (d === "pnew") { draft = { id: "p" + Date.now().toString(36), name: "", kind: "machine", secs: 10, dmg: 0, sound: null, gap: 90, when: "streak", n: 3, game: "any", who: "all" }; render(); return; }
+    if (d === "pnew") { draft = { id: "p" + Date.now().toString(36), name: "", kind: "machine", secs: 10, dmg: 0, sound: null, sound2: null, rep: true, gap: 90, when: "streak", n: 3, game: "any", who: "all" }; render(); return; }
     if (d === "pcancel") { draft = null; return render(); }
     if (d === "psave") {
       const x = cleanPower(draft); if (!x) { powMsg = "Give it a name first."; return render(); }
@@ -379,6 +383,7 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, reload, ga
     if (d === "remote") { remote = !remote; pick = 0; clearTimeout(pickTimer); if (remote) say(`Pull the trigger to flip games, then pause to choose. ${PICKLIST[0]}`); return render(); }
     if (d === "flash") return flashColor();
     if (d === "hear") return hear();
+    if (d === "phear" && draft) return hear({ ...draft, sound: draft.sound == null || draft.sound === "" ? DEFAULT_SOUNDS[draft.kind] : draft.sound, gap: +draft.gap, rep: !!draft.rep && draft.kind !== "charge" });
     if (t.dataset.ans) { found[pending] = t.dataset.ans; pending = null; save(); return render(); }
     if (d === "skip") pending = null;
     if (d === "clear") { for (const k in found) delete found[k]; save(); }
@@ -386,12 +391,13 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, reload, ga
     render();
   });
   function refresh(all) { for (const k in soundNotes) delete soundNotes[k]; Object.assign(soundNotes, store.get("soundnotes", {})); draft = null; reload(all); }
-  async function hear() {
-    const b = me(); if (!b?.up || b.sound === "" || b.phone) return;
+  async function hear(x = me()) {   // x: a power-up being made, or the blaster's own choice
+    const b = me(); if (!b?.up || x.sound === "" || b.phone) return;
     pending = null; drawAsk();
-    await setFiring(true);
-    if (b.gap) b.hold(3000); else b.send([0x4E, +b.sound, 1]);
-    tell(`${b.name}: ${soundName(b.sound)}`); labPulse(b.gap ? 3000 : 900);
+    if (!firing || !live.has(b)) await setFiring(true);
+    const two = x.sound2 != null && x.sound2 !== "", ms = x.rep ? 3000 : 900 + (two ? x.gap || 110 : 0);
+    b.cutSound(); b.play(x, ms);
+    tell(`${b.name}: ${soundName(x.sound)}${two ? `, then ${soundName(x.sound2)}` : ""}`); labPulse(ms);
   }
   async function flashColor() {   // blink a color on and off by toggling team color (a confirmed command), from the phone
     const b = me(); if (!b?.up || flashing) return;
@@ -409,7 +415,11 @@ export function makeLab({ blasters, store, esc, beep, gun, say, keep, reload, ga
     const k = e.target.dataset.pick, v = e.target.value;
     if (k === "hand") { hand = +v; render(); if (firing) setFiring(true); }   // arms the new one and stands the old one down
     if (k === "phonesound" && me()) { me().setPhone(v); keep(me()); render(); if (v) gun(v); }
-    if (k === "cut" && me()) { me().gap = +v >= 40 ? +v : 0; keep(me()); render(); hear(); }
+    if (["sound2", "rep", "gap"].includes(k) && me()) {
+      const b = me(), alone = k === "gap" && b.sound2 === "" && !b.rep;   // with one sound played once there's nothing to cut, so sliding turns Repeat on
+      b[k] = k === "gap" ? +v : k === "rep" ? !!v : v; if (alone) b.rep = true; if (!b.gap) b.gap = 110;
+      keep(b); render(); hear();
+    }
     if (k === "gunsound" && me()) { me().sound = v; keep(me()); render(); hear(); }
     if (k === "flashcol") flashCol = +v;
     if (k === "flashn") flashN = Math.min(10, Math.max(1, +v || 3));

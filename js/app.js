@@ -1,10 +1,10 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=39";
-import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=39";
-import { makeLab } from "./lab.js?v=39";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, settings as settings36 } from "./powers.js?v=39";
-import { makeArena } from "./arena.js?v=39";
-import { Rules } from "./rules.js?v=39";
-import { makeStore, clean } from "./settings.js?v=39";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=40";
+import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=40";
+import { makeLab } from "./lab.js?v=40";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, settings as settings36 } from "./powers.js?v=40";
+import { makeArena } from "./arena.js?v=40";
+import { Rules } from "./rules.js?v=40";
+import { makeStore, clean } from "./settings.js?v=40";
 
 const $ = id => document.getElementById(id);
 
@@ -196,7 +196,7 @@ function host() {
     if (r.shots != null) p.shots = Math.max(p.shots, r.shots);
     if (r.state && phase === "live") { p.hp = r.state.hp; p.ammo = r.state.ammo; p.down = r.state.hp === 0; }
   }
-  function setup(b, saved) { const s = clean("b:" + b.id, saved); b.power = s.power; b.sound = s.sound; b.phone = s.phone; b.gap = s.gap ?? 0; }
+  function setup(b, saved) { const s = clean("b:" + b.id, saved); b.power = s.power; b.sound = s.sound; b.phone = s.phone; b.gap = s.gap ?? 0; b.sound2 = s.sound2 ?? ""; b.rep = !!s.rep; }
   function reload(all) {   // settings were undone, reset or loaded: use them now
     $("volume").value = store.get("volume", 31); $("sound").checked = store.get("sound", true);
     for (const b of blasters) {
@@ -218,7 +218,7 @@ function host() {
     if (x.when) say(`${b.name}!`);
     powers.set(b, new Power(x.kind, b, blasters.filter(inGame), x.secs ?? 15, Date.now(), { say, sound: k => x.sound ?? DEFAULT_SOUNDS[k], send: (y, bytes) => y.send(bytes),
       end: () => { powers.delete(b); if (phase === "live") { addFeed(`${b.name}'s ${x.name} ran out`); lobby(); } } },
-      { name: x.name, dmg: x.dmg, gap: x.gap, base: handicap(b.attr, b.power || 0), custom: !!x.when }));
+      { name: x.name, dmg: x.dmg, gap: x.gap, sound2: x.sound2, rep: x.rep, base: handicap(b.attr, b.power || 0), custom: !!x.when }));
     lobby(); return true;
   }
   const endPowers = () => { for (const pw of [...powers.values()]) pw.finish(); };
@@ -422,7 +422,7 @@ function host() {
     const n = Math.max(2, new Set(blasters.map(b => b.team)).size), mixed = blasters.map(b => [Math.random(), b]).sort((a, b) => a[0] - b[0]);
     mixed.forEach(([, b], i) => { b.team = i % n; keep(b); }); lobby();
   };
-  const keep = b => { if (!b.bot) store.set("b:" + b.id, { name: b.name, team: b.team, power: b.power || 0, sound: b.sound, phone: b.phone, gap: b.gap || undefined }); };
+  const keep = b => { if (!b.bot) store.set("b:" + b.id, { name: b.name, team: b.team, power: b.power || 0, sound: b.sound, phone: b.phone, gap: b.gap || undefined, sound2: b.sound2 || undefined, rep: b.rep }); };
   document.addEventListener("click", async e => {
     const t = e.target.closest("[data-mode],[data-drop],[data-rejoin]"); if (!t) return;
     if (t.dataset.mode) { modeId = t.dataset.mode; store.set("mode", modeId); }

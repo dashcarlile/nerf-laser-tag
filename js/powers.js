@@ -1,4 +1,4 @@
-import { WHEN, WHO } from "./rules.js?v=39";
+import { WHEN, WHO } from "./rules.js?v=40";
 // Power-ups, for the Blaster Lab and for games.
 // They change a blaster's settings with 0x36 only. 0x57, which would save them for good, is never sent.
 export const POWERS = {
@@ -31,14 +31,14 @@ export const handicapHP = level => HANDICAPS[level]?.c?.[MAXHP] ?? null;
 // Default built-in sound for each weapon, from the hardware sound catalog. Overridable per weapon in the Lab.
 export const DEFAULT_SOUNDS = { machine: 34, charge: 37, sweep: 35, blast: 23, grenade: 33 };
 
-// Power-ups people make themselves: { id, name, kind, secs, dmg (0 = the blaster's own), sound (null = the usual one), gap (ms between repeats),
+// Power-ups people make themselves: { id, name, kind, secs, dmg (0 = the blaster's own), sound (null = the usual one), sound2 (plays next, or null), rep (repeats while firing), gap (ms from one sound to the next),
 // game ("any" or a mode), when + n (see rules.js), who (for the timed ones) }.
 export const KINDS = { machine: "Rapid fire, starts right away", sweep: "Rapid fire, starts on the first shot", charge: "Charge up, then one big shot" };
 export function cleanPower(x) {
   const name = typeof x?.name === "string" ? x.name.trim().slice(0, 20) : "", num = (v, lo, hi, d) => v != null && v !== "" && Number.isFinite(+v) ? Math.min(hi, Math.max(lo, Math.round(+v))) : d;
   if (!name || !Object.hasOwn(KINDS, x.kind) || !/^\w{1,20}$/.test(x.id)) return null;
   const when = Object.hasOwn(WHEN, x.when) ? x.when : "tap", n = WHEN[when].n;
-  return { id: x.id, name, kind: x.kind, secs: num(x.secs, 3, 60, 10), dmg: num(x.dmg, 0, 10, 0), sound: num(x.sound, 0, 40, null), gap: num(x.gap, 40, 600, 90),
+  return { id: x.id, name, kind: x.kind, secs: num(x.secs, 3, 60, 10), dmg: num(x.dmg, 0, 10, 0), sound: num(x.sound, 0, 40, null), gap: num(x.gap, 40, 1500, 90), sound2: num(x.sound2, 0, 40, null), rep: x.rep !== false && x.rep !== "",
     game: /^\w{1,20}$/.test(x.game) ? x.game : "any", when, n: n ? num(x.n, n[2], n[3], n[1]) : 0, who: Object.hasOwn(WHO, x.who) ? x.who : "all" };
 }
 // Everything that can be given to a player. Area blast is left out of games: real blasters ignored the phone's hits when tested.
@@ -47,7 +47,7 @@ export const powerList = mine => [...Object.keys(KINDS).map(k => ({ id: k, kind:
 export class Power {   // cb: send(blaster, bytes), say(text), end(summary). o: { name, dmg, base (settings to go back to), custom }
   constructor(kind, b, all, secs, now, cb, o = {}) {
     Object.assign(this, { o, name: o.name ?? POWERS[kind].name, dmg: o.dmg ? { [DAMAGE]: o.dmg } : {}, kind, b, all, cb, secs, stage: "on", until: now + secs * 1000, quiet: now, shots: 0, pulls: 0, hits: 0, tagged: new Set(), splashed: new Map(), times: [], over: false, rattledAt: 0 });
-    this.rattles = kind === "machine" || kind === "sweep";   // these fire continuously, so their sound is re-triggered from tick() for a steady rattle
+    this.rattles = (kind === "machine" || kind === "sweep") && o.rep !== false; this.step = 0; this.nextAt = null;   // these fire continuously, so their sound is re-triggered from tick() for a steady rattle
     if (kind === "machine") this.change({ [RATE]: 4, ...this.dmg });
     if (kind === "sweep") { this.change({ [RATE]: 4, ...this.dmg }); this.stage = "ready"; this.until = now + 20000; }
     if (kind === "charge") { this.stage = "charging"; this.until = now + 30000; }
@@ -66,8 +66,9 @@ export class Power {   // cb: send(blaster, bytes), say(text), end(summary). o: 
     }
     if (this.rattles && this.shots > 0 && now - this.quiet < 400) {   // keep re-triggering the sound while firing, for one continuous rattle
       const snd = this.cb.sound?.(this.kind);
-      if (snd != null && now - this.rattledAt >= (this.o.gap ?? 90)) { this.rattledAt = now; this.cb.send(this.b, [0x4E, snd, 1]); }
-    }
+      if (snd != null && now - this.rattledAt >= (this.o.gap ?? 90)) { this.rattledAt = now; this.cb.send(this.b, [0x4E, this.o.sound2 != null && this.step++ % 2 ? this.o.sound2 : snd, 1]); }
+    } else this.step = 0;
+    if (this.nextAt != null && now >= this.nextAt) { this.nextAt = null; this.cb.send(this.b, [0x4E, this.o.sound2, 1]); }
     if (now >= this.until) this.finish();
   }
   heard(b, d, now) {
@@ -76,7 +77,7 @@ export class Power {   // cb: send(blaster, bytes), say(text), end(summary). o: 
     if (mine && c === 0x49) this.pulls++;
     if (mine && c === 0x32) {
       const snd = this.cb.sound?.(this.kind);   // play the assigned built-in sound; rattling weapons play it from tick() instead, so it stays continuous
-      if (snd != null && !this.rattles) this.cb.send(b, [0x4E, snd, 1]);
+      if (snd != null && !this.rattles) { this.cb.send(b, [0x4E, snd, 1]); if (this.o.sound2 != null) this.nextAt = now + (this.o.gap ?? 90); }
       this.shots++; this.times.push(now); this.quiet = now;
       if (this.stage === "ready") { this.stage = "on"; this.until = now + (this.o.custom ? this.secs : 3) * 1000; }
       if (this.stage === "charged") { this.stage = "empty"; this.until = now + 15000; this.cb.send(b, [0x3B, 0]); }

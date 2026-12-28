@@ -1,6 +1,6 @@
 // Drone Hunt's screen: a world all around the player. Turning the phone turns the view; the rules live in games.js.
-import { droneAt, hitSize } from "./games.js?v=39";
-import { dirOf, dot, yawOf, pitchOf, turn, fromSensor, fromDrag } from "./look.js?v=39";
+import { droneAt, hitSize } from "./games.js?v=40";
+import { dirOf, dot, yawOf, pitchOf, turn, fromSensor, fromDrag } from "./look.js?v=40";
 
 const rnd = n => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };   // the same city every time
 const STARS = Array.from({ length: 140 }, (_, i) => [dirOf(rnd(i) * 360, 6 + rnd(i + 500) * 74), .6 + rnd(i + 900) * 1.4]);

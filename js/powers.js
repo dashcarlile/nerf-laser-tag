@@ -32,7 +32,8 @@ export const DEFAULT_SOUNDS = { machine: 34, charge: 37, sweep: 35, blast: 23, g
 
 export class Power {   // cb: send(blaster, bytes), say(text), end(summary)
   constructor(kind, b, all, secs, now, cb) {
-    Object.assign(this, { kind, b, all, cb, secs, stage: "on", until: now + secs * 1000, quiet: now, shots: 0, pulls: 0, hits: 0, tagged: new Set(), splashed: new Map(), times: [], over: false });
+    Object.assign(this, { kind, b, all, cb, secs, stage: "on", until: now + secs * 1000, quiet: now, shots: 0, pulls: 0, hits: 0, tagged: new Set(), splashed: new Map(), times: [], over: false, rattledAt: 0 });
+    this.rattles = kind === "machine" || kind === "sweep";   // these fire continuously, so their sound is re-triggered from tick() for a steady rattle
     if (kind === "machine") this.change({ [RATE]: 4 });
     if (kind === "sweep") { this.change({ [RATE]: 4 }); this.stage = "ready"; this.until = now + 20000; }
     if (kind === "charge") { this.stage = "charging"; this.until = now + 30000; }
@@ -49,6 +50,10 @@ export class Power {   // cb: send(blaster, bytes), say(text), end(summary)
     if (this.stage === "charging" && now - this.quiet >= 3000) {
       this.stage = "charged"; this.until = now + 30000; this.change({ [DAMAGE]: 10, [RELOAD]: 10 }); this.cb.say("Charged!");
     }
+    if (this.rattles && this.shots > 0 && now - this.quiet < 400) {   // keep re-triggering the sound while firing, for one continuous rattle
+      const snd = this.cb.sound?.(this.kind);
+      if (snd != null && now - this.rattledAt >= 90) { this.rattledAt = now; this.cb.send(this.b, [0x4E, snd, 1]); }
+    }
     if (now >= this.until) this.finish();
   }
   heard(b, d, now) {
@@ -56,8 +61,8 @@ export class Power {   // cb: send(blaster, bytes), say(text), end(summary)
     const c = d[0], mine = b === this.b;
     if (mine && c === 0x49) this.pulls++;
     if (mine && c === 0x32) {
-      const snd = this.cb.sound?.(this.kind);   // play the built-in sound the player assigned this weapon in the Lab
-      if (snd != null) this.cb.send(b, [0x4E, snd, 1]);
+      const snd = this.cb.sound?.(this.kind);   // play the assigned built-in sound; rattling weapons play it from tick() instead, so it stays continuous
+      if (snd != null && !this.rattles) this.cb.send(b, [0x4E, snd, 1]);
       this.shots++; this.times.push(now); this.quiet = now;
       if (this.stage === "ready") { this.stage = "on"; this.until = now + 3000; }
       if (this.stage === "charged") { this.stage = "empty"; this.until = now + 15000; this.cb.send(b, [0x3B, 0]); }

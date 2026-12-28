@@ -130,6 +130,14 @@ button{touch-action:manipulation}
 .wchips{display:flex;flex-wrap:wrap;gap:8px;margin:0}
 .wchip{min-height:42px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;font-weight:700;text-transform:uppercase;font-size:.78rem;padding:10px 13px;cursor:pointer;clip-path:polygon(7px 0,100% 0,100% 100%,0 100%,0 7px)}
 .wchip .as{color:var(--orange);font-weight:800;margin-left:6px}.wchip.set{border-color:var(--orange)}.wchip:hover{border-color:var(--orange);filter:none}
+.warms{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
+.warm{display:flex;align-items:center;gap:8px;border:1px solid var(--line);background:var(--panel2);padding:7px 10px;clip-path:polygon(7px 0,100% 0,100% 100%,0 100%,0 7px)}
+.warm .wname{flex:1;font-weight:700;text-transform:uppercase;font-size:.78rem;letter-spacing:.5px}
+.warm .warmchg{color:var(--orange);font-size:.6rem;letter-spacing:1px;margin-left:5px;opacity:.9}
+.warm .v{width:3ch;text-align:center;font-weight:800;font-size:1.1rem;color:var(--orange);background:transparent;border:0;border-bottom:2px solid var(--line);border-radius:0;padding:2px 0;min-height:0;font-family:inherit;clip-path:none;caret-color:var(--orange)}
+.warm .v:focus{outline:none;border-bottom-color:var(--orange)}
+.warm .step{flex:0 0 auto;width:42px;height:42px;min-height:42px;font-size:1.3rem}
+.warm .hbtn{flex:0 0 auto;min-width:0;min-height:40px;padding:0 15px}
 .labnote{width:100%;background:var(--panel2);border:1px solid var(--line);color:inherit;font:inherit;padding:11px 12px;min-height:44px;clip-path:polygon(7px 0,100% 0,100% 100%,0 100%,0 7px)}
 #lab textarea{width:100%;font:inherit;color:inherit;background:var(--panel2);border:1px solid var(--line);padding:10px}
 #range{position:fixed;inset:0;z-index:5;background:#060a0f;display:flex;flex-direction:column;text-align:center;font-size:clamp(16px,2.4vw,40px);padding:max(10px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left))}

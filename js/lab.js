@@ -1,5 +1,5 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=33";
+import { POWERS, Power, settings, DEFAULT_SOUNDS } from "./powers.js?v=34";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.
@@ -136,9 +136,10 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
         <div class="actrow"><button class="hbtn" data-do="seqadd">＋ Add ${soundIdx}</button>${seq.length ? `<button class="hbtn" data-do="seqclear">Clear</button><button class="hbtn pri" data-do="seqplay" ${b?.up && !bursting ? "" : "disabled"}>▶ Play chain</button>` : ""}</div>
       </div>
       <div class="bay">
-        <div class="whead">Arm a weapon with sound <b>${soundIdx}</b> — it plays as you tap</div>
-        <div class="wchips">${Object.entries(ROLE_LABELS).map(([k, n]) => { const v = soundRoles[k] ?? DEFAULT_SOUNDS[k]; return `<button class="wchip ${soundRoles[k] === soundIdx ? "set" : ""}" data-role="${k}">${n}<span class="as">${v ?? "—"}</span></button>`; }).join("")}</div>
-        <p class="help">Each weapon plays the real built-in sound you give it — no hardware change. The number on each chip is what it fires now.</p>
+        <div class="whead">Each weapon's sound — set what it fires when you shoot</div>
+        <div class="warms">${Object.entries(ROLE_LABELS).map(([k, n]) => { const v = soundRoles[k] ?? DEFAULT_SOUNDS[k]; const off = soundRoles[k] != null && soundRoles[k] !== DEFAULT_SOUNDS[k]; return `<div class="warm"><span class="wname">${n}${off ? ` <span class="warmchg">changed</span>` : ""}</span><button class="step" data-rdn="${k}" aria-label="Lower ${n} sound">−</button><input class="v" data-rpick="${k}" value="${v}" inputmode="numeric" maxlength="3" aria-label="${n} sound number"><button class="step" data-rup="${k}" aria-label="Higher ${n} sound">＋</button><button class="hbtn" data-rtest="${k}" ${b?.up ? "" : "disabled"} aria-label="Test ${n}">▶</button></div>`; }).join("")}</div>
+        <div class="actrow"><button class="hbtn" data-do="rreset">↺ Reset to factory sounds</button></div>
+        <p class="help">Each weapon plays its own built-in sound — no hardware change. Set each one on its own; changing one never touches the others. Factory: machine gun 34, charge 37, sweep 35, area 23, grenade 33.</p>
       </div>
       <h2>Guided test — one at a time</h2>
       ${wstep < 0 ? `<p class="help">Switch the blaster on with the trigger held, add it in the lobby, then run these one by one. Each step: tap the button, look at the blaster, tap Worked or Nope.</p>
@@ -336,14 +337,16 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
     if (d === "seqadd") { seq.push(soundIdx); tell(`Chain: ${seq.join(" · ")}`); return render(); }
     if (d === "seqclear") { seq = []; return render(); }
     if (d === "seqplay") { if (bursting) { bursting = false; return render(); } await setFiring(true); return playSeq(); }
-    if (t.dataset.role) {
-      const k = t.dataset.role;
-      soundRoles[k] = soundIdx; store.set("soundroles", soundRoles);
-      tell(`${ROLE_LABELS[k]} → sound ${soundIdx} (playing it now)`);
-      render();
-      await setFiring(true); labPulse(1500); preview(soundIdx);   // hear it the moment you assign it
-      return;
+    if (t.dataset.rup || t.dataset.rdn) {   // nudge ONE weapon's sound up/down — never touches the others
+      const k = t.dataset.rup || t.dataset.rdn, cur = soundRoles[k] ?? DEFAULT_SOUNDS[k];
+      soundRoles[k] = Math.min(255, Math.max(0, cur + (t.dataset.rup ? 1 : -1))); store.set("soundroles", soundRoles);
+      render(); await setFiring(true); labPulse(1500); preview(soundRoles[k]); return;
     }
+    if (t.dataset.rtest) {   // hear just this weapon's current sound
+      const k = t.dataset.rtest, v = soundRoles[k] ?? DEFAULT_SOUNDS[k];
+      await setFiring(true); me()?.send([0x4E, v, 1]); tell(`${ROLE_LABELS[k]} = sound ${v}`); labPulse(700); return;
+    }
+    if (d === "rreset") { for (const kk in soundRoles) delete soundRoles[kk]; store.set("soundroles", soundRoles); tell("Weapons reset to their factory sounds"); return render(); }
     if (t.dataset.ans) { found[pending] = t.dataset.ans; pending = null; save(); return render(); }
     if (d === "skip") pending = null;
     if (d === "clear") { for (const k in found) delete found[k]; save(); }
@@ -380,6 +383,8 @@ export function makeLab({ blasters, store, esc, beep, gun, say, leave, modes = [
   }
   el.addEventListener("change", e => {
     const k = e.target.dataset.pick, v = e.target.value;
+    const rk = e.target.dataset.rpick;   // typed a number straight into one weapon's box
+    if (rk) { soundRoles[rk] = Math.min(255, Math.max(0, parseInt(v, 10) || 0)); store.set("soundroles", soundRoles); return render(); }
     if (k === "hand") { hand = +v; render(); }
     if (k === "sidx") { soundIdx = Math.min(255, Math.max(0, parseInt(v, 10) || 0)); render(); }   // type a number to jump straight to a sound
     if (k === "snote") { const s = v.trim(); if (s) soundNotes[soundIdx] = s; else delete soundNotes[soundIdx]; store.set("soundnotes", soundNotes); render(); }

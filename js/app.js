@@ -1,7 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=33";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=33";
-import { makeLab } from "./lab.js?v=33";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=33";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=34";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=34";
+import { makeLab } from "./lab.js?v=34";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=34";
 
 const $ = id => document.getElementById(id);
 

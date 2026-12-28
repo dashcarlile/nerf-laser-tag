@@ -1,7 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=16";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=16";
-import { makeLab } from "./lab.js?v=16";
-import { HANDICAPS, handicap, handicapHP } from "./powers.js?v=16";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=18";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=18";
+import { makeLab } from "./lab.js?v=18";
+import { HANDICAPS, handicap, handicapHP } from "./powers.js?v=18";
 
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -143,6 +143,7 @@ function host() {
         if (c === 0x30) { b.saw(d[2], "h"); b.last = d[2]; game.hit(b.id, d[2], d[4], d[1]); }
         else if (c === 0x3E) { if (b.last) b.saw(b.last, "e"); game.kill(b.id, d.length > 2 && p.startLives !== NO_LIMIT ? d[2] : null, b.last); b.last = null; beep(300, 250); }
         else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; }
+        else if (c === 0x52) { const now = Date.now(); if (p.nades > 0 && b.lastReload && now - b.lastReload < 700) { b.lastReload = 0; throwNade(b, p); } else b.lastReload = now; }
       }
       if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { p.shots++; game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
       else if (c === 0x31) p.ammo = d[1];
@@ -229,6 +230,24 @@ function host() {
   }
 
   // ---------- running a game ----------
+  const GRENADE_DMG = 4, GRENADES_PER = 2;
+  function throwNade(shooterB, s) {   // area attack: every enemy still in the game loses health at once
+    if (s.nades <= 0) return;
+    s.nades--;
+    let hitCount = 0;
+    for (const v of game.players) {
+      if (v === s || v.down || v.out || !v.up) continue;
+      if (game.mode.teams && v.team === s.team) continue;
+      const vb = blasterOf(v), cur = v.hp ?? v.maxHP ?? 10, newHP = Math.max(0, cur - GRENADE_DMG);
+      v.hp = newHP; s.hits++;
+      if (vb) { vb.last = s.pid; vb.send([0x39, newHP]); }   // 0 makes a real blaster report 0x3E (down), credited to the thrower via b.last
+      hitCount++;
+    }
+    const gs = store.get("soundroles", {}).grenade;   // built-in explosion sound assigned in the Lab, if any
+    if (gs != null) shooterB.send([0x4E, gs, 1]);
+    addFeed(`💣 ${s.name} threw a grenade — ${hitCount} hit${hitCount === 1 ? "" : "s"}!${s.nades ? "" : " (last one)"}`);
+    beep(1500, 300); say(`${s.name}'s grenade!`); draw();
+  }
   async function arm(b, p, secs) {
     // 10 spare seconds: this page ends the game, and the blaster stops itself soon after if it is out of range
     await b.setup({ pid: p.pid, team: p.hw, lives: p.startLives === NO_LIMIT ? NO_LIMIT : p.livesLeft, secs: secs + 10, cooldown: settings().cooldown, others: others(b) });
@@ -240,7 +259,7 @@ function host() {
     game = new Game(modeId, list, settings(), {
       team: (p, hw) => { if (phase === "live") blasterOf(p)?.setTeam(hw); },
       stop: p => { if (phase === "live") blasterOf(p)?.stop(); }, say, feed: addFeed, signal: () => beep(1500, 350) });
-    for (const b of list) { const p = inGame(b); p.maxHP = p.hp = (b.power && handicapHP(b.power)) || b.maxHP; p.ammo = b.maxAmmo; b.last = null; }
+    for (const b of list) { const p = inGame(b); p.maxHP = p.hp = (b.power && handicapHP(b.power)) || b.maxHP; p.ammo = b.maxAmmo; b.last = null; b.lastReload = 0; p.nades = (game.mode.solo || game.mode.test) ? 0 : GRENADES_PER; }
     lobby(); draw();
     await keepAwake();
     await Promise.all(list.map(b => arm(b, inGame(b), game.secs)));
@@ -248,6 +267,7 @@ function host() {
     phase = "countdown";
     for (count = settings().count; count > 0; count--) { draw(); beep(count <= 3 ? 1000 : 700); await sleep(1000); if (run !== my) return; }
     phase = "live"; startAt = Date.now(); beep(1400, 400); addFeed("Go!");
+    if (list.some(b => inGame(b).nades)) addFeed("Double-tap reload to throw a grenade");
     list.forEach(b => b.start());
     list.forEach(b => { const hp = b.power && handicapHP(b.power); if (hp) b.send([0x39, hp]); });   // set the boosted starting health after start, so the game-start reset doesn't wipe it
     lobby(); loop(my);

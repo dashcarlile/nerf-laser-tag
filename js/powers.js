@@ -50,6 +50,8 @@ export class Power {   // cb: send(blaster, bytes), say(text), end(summary)
     const c = d[0], mine = b === this.b;
     if (mine && c === 0x49) this.pulls++;
     if (mine && c === 0x32) {
+      const snd = this.cb.sound?.(this.kind);   // play the built-in sound the player assigned this weapon in the Lab
+      if (snd != null) this.cb.send(b, [0x4E, snd, 1]);
       this.shots++; this.times.push(now); this.quiet = now;
       if (this.stage === "ready") { this.stage = "on"; this.until = now + 3000; }
       if (this.stage === "charged") { this.stage = "empty"; this.until = now + 15000; this.cb.send(b, [0x3B, 0]); }

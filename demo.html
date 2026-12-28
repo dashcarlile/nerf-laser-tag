@@ -1,298 +1,67 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>AlphaPoint — HUD prototype</title>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AlphaPoint</title><link rel="icon" href="data:,"><link rel="stylesheet" href="style.css?v=27">
 <style>
-:root{
-  --bg:#070a0d; --panel:#111820; --panel2:#0d141b; --line:#2b3540; --text:#eef4f6; --dim:#8794a0;
-  --orange:#ff6a1f; --green:#58ff9d; --blue:#49b6ff; --red:#ff5a52; --yellow:#ffd23f; --purple:#b79aff; --cyan:#35e8ff;
-  font-size:16px;
-}
-*{box-sizing:border-box}
-html,body{margin:0}
-body{
-  background:var(--bg); color:var(--text); min-height:100vh; overflow-x:hidden;
-  font:1rem/1.4 Bahnschrift,"DIN Alternate","Segoe UI Semibold","Segoe UI",Roboto,sans-serif;
-  letter-spacing:.3px; -webkit-tap-highlight-color:transparent; padding-bottom:84px;
-}
-body::before{content:"";position:fixed;inset:-40%;z-index:-2;background:
-  radial-gradient(60% 50% at 50% -5%, rgba(255,106,31,.22), transparent 70%),
-  radial-gradient(50% 40% at 85% 110%, rgba(53,232,255,.12), transparent 70%),
-  linear-gradient(transparent 0 2px, rgba(120,150,170,.05) 2px) 0 0/100% 34px,
-  linear-gradient(90deg, transparent 0 2px, rgba(120,150,170,.05) 2px) 0 0/34px 100%;
-  animation:drift 24s linear infinite}
-body::after{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;
-  background:repeating-linear-gradient(transparent 0 3px, rgba(0,0,0,.18) 3px 4px);mix-blend-mode:multiply;opacity:.5}
-@keyframes drift{to{transform:translate(34px,34px)}}
-
-header{position:sticky;top:0;z-index:5;backdrop-filter:blur(6px);padding:max(14px,env(safe-area-inset-top)) 16px 10px;
-  background:linear-gradient(180deg, rgba(7,10,13,.92), rgba(7,10,13,.55))}
-.hud{display:flex;align-items:center;gap:10px}
-.mark{display:flex;align-items:baseline;gap:2px;font-weight:800;font-size:1.12rem;letter-spacing:1px}
-.mark .a{color:var(--orange);text-shadow:0 0 14px rgba(255,106,31,.8)}
-.mark::before{content:"◣";color:var(--orange);margin-right:6px;filter:drop-shadow(0 0 6px rgba(255,106,31,.9))}
-.spacer{flex:1}
-.readout{display:flex;align-items:center;gap:12px;font-size:.7rem;color:var(--dim);text-transform:uppercase}
-.readout b{color:var(--text);font-weight:700}
-.live{display:inline-flex;align-items:center;gap:6px;color:var(--green)}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 10px var(--green);animation:blink 1.4s steps(1) infinite}
-@keyframes blink{50%{opacity:.25}}
-.title{margin:12px 2px 2px;display:flex;align-items:center;gap:12px}
-.title h1{margin:0;font-size:1.45rem;letter-spacing:3px;text-transform:uppercase;font-weight:800}
-.title .ln{flex:1;height:2px;position:relative;background:linear-gradient(90deg,var(--orange),transparent)}
-.title .ln::after{content:"";position:absolute;top:-1px;left:0;width:40px;height:4px;background:var(--orange);box-shadow:0 0 12px var(--orange);border-radius:2px;animation:sweep 3.2s ease-in-out infinite}
-@keyframes sweep{0%,100%{left:0}50%{left:calc(100% - 40px)}}
-.sub{margin:4px 2px 0;color:var(--dim);font-size:.76rem;text-transform:uppercase;letter-spacing:2px}
-
-main{padding:14px 12px 20px;max-width:1100px;margin:0 auto}
-.screen{display:none}.screen.on{display:block;animation:fade .25s both}
+/* clone shell: separate HUD screens + bottom nav, wrapped around the real app sections */
+body{padding-bottom:86px}
+.lobby .screen{display:none}
+.lobby .screen.on{display:block;animation:fade .2s both}
 @keyframes fade{from{opacity:0;transform:translateY(8px)}}
-
-/* ---- mission cards ---- */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:12px}
-@media(min-width:560px){.grid{grid-template-columns:repeat(auto-fill,minmax(205px,1fr))}}
-.card{--c:var(--orange);position:relative;cursor:pointer;color:inherit;text-align:left;
-  background:linear-gradient(160deg, rgba(255,255,255,.04), rgba(0,0,0,.25)), var(--panel);
-  border:1px solid var(--line);padding:14px;min-height:134px;
-  clip-path:polygon(0 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%);
-  display:flex;flex-direction:column;gap:7px;transition:transform .15s,border-color .15s,box-shadow .15s;animation:rise .5s both;animation-delay:var(--d,0s)}
-@keyframes rise{from{opacity:0;transform:translateY(14px)}}
-.card::before{content:"";position:absolute;left:0;top:0;height:3px;width:100%;background:var(--c);box-shadow:0 0 14px var(--c);opacity:.65;transition:opacity .15s}
-.card:hover,.card:focus-visible{transform:translateY(-3px);border-color:var(--c);box-shadow:0 10px 30px rgba(0,0,0,.5),0 0 0 1px var(--c),0 0 22px -4px var(--c);outline:none}
-.card[aria-pressed="true"]{border-color:var(--c);box-shadow:0 0 0 1px var(--c),0 0 26px -2px var(--c)}
-.card .ic{width:38px;height:38px;color:var(--c);filter:drop-shadow(0 0 8px color-mix(in srgb,var(--c) 70%, transparent))}
-.card .ic svg{width:100%;height:100%;display:block}
-.card .nm{font-size:1.04rem;font-weight:800;line-height:1.1;text-transform:uppercase}
-.card .tg{font-size:.75rem;color:var(--dim);flex:1}
-.card .mt{display:flex;justify-content:space-between;font-size:.66rem;text-transform:uppercase;letter-spacing:1px;color:var(--dim)}
-.card .tag{position:absolute;top:10px;right:12px;font-size:.58rem;letter-spacing:1.5px;color:var(--c);opacity:0;font-weight:700}
-.card[aria-pressed="true"] .tag{opacity:1}
-
-/* ---- squad / blaster manager ---- */
-.op{--c:var(--orange);position:relative;display:grid;grid-template-columns:auto 1fr auto;gap:12px;align-items:center;
-  background:linear-gradient(90deg,color-mix(in srgb,var(--c) 10%,transparent),transparent 40%),var(--panel);
-  border:1px solid var(--line);border-left:3px solid var(--c);padding:12px 14px;margin-bottom:10px;
-  clip-path:polygon(0 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%)}
-.op .av{width:44px;height:44px;border:1px solid var(--c);color:var(--c);display:grid;place-items:center;font-weight:800;font-size:1.2rem;
-  clip-path:polygon(22% 0,100% 0,100% 78%,78% 100%,0 100%,0 22%);text-shadow:0 0 10px color-mix(in srgb,var(--c) 70%,transparent)}
-.op .who{min-width:0}
-.op .who .n{font-weight:800;font-size:1.05rem;text-transform:uppercase}
-.op .who .d{font-size:.68rem;color:var(--dim);text-transform:uppercase;letter-spacing:1px;display:flex;gap:8px;align-items:center}
-.op .who .team{color:var(--c);font-weight:700}
-.op .ld{display:grid;gap:4px;justify-items:end}
-.op .ld .k{font-size:.58rem;color:var(--dim);text-transform:uppercase;letter-spacing:1.5px}
-.sel{appearance:none;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-left:2px solid var(--c);
-  font:inherit;font-weight:700;padding:8px 10px;min-height:40px;text-transform:uppercase;font-size:.82rem;
-  clip-path:polygon(8px 0,100% 0,100% 100%,0 100%,0 8px)}
-.addop{width:100%;border:1px dashed var(--line);background:transparent;color:var(--dim);font:inherit;font-weight:700;
-  text-transform:uppercase;letter-spacing:2px;padding:14px;cursor:pointer;margin-top:4px}
-.addop:hover{border-color:var(--orange);color:var(--orange)}
-
-/* ---- sound lab / armory ---- */
-.bay{background:linear-gradient(160deg,rgba(255,255,255,.03),rgba(0,0,0,.3)),var(--panel);border:1px solid var(--line);
-  padding:18px;clip-path:polygon(0 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%);margin-bottom:14px}
-.readlrg{display:flex;align-items:center;gap:14px;justify-content:center;margin:6px 0 10px}
-.step{width:52px;height:52px;border:1px solid var(--line);background:var(--panel2);color:var(--text);font-size:1.6rem;font-weight:800;cursor:pointer;
-  clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
-.step:active{border-color:var(--orange);color:var(--orange)}
-.snum{text-align:center;min-width:120px}
-.snum .k{font-size:.62rem;color:var(--dim);letter-spacing:2px;text-transform:uppercase}
-.snum .v{font-size:2.6rem;font-weight:800;line-height:1;color:var(--orange);text-shadow:0 0 18px rgba(255,106,31,.6)}
-.snum .lbl{font-size:.74rem;color:var(--dim);min-height:1.2em;text-transform:uppercase}
-.wave{height:40px;display:flex;align-items:center;gap:3px;justify-content:center;margin:4px 0 12px}
-.wave i{width:4px;background:var(--orange);opacity:.5;border-radius:2px;height:20%}
-.wave.play i{animation:eq .6s ease-in-out infinite;opacity:1;box-shadow:0 0 8px var(--orange)}
-.wave i:nth-child(2n){animation-delay:.1s}.wave i:nth-child(3n){animation-delay:.2s}.wave i:nth-child(4n){animation-delay:.15s}
-@keyframes eq{0%,100%{height:15%}50%{height:95%}}
-.actrow{display:flex;gap:10px;margin-bottom:12px}
-.hbtn{flex:1;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;font-weight:800;text-transform:uppercase;
-  letter-spacing:1px;padding:14px;cursor:pointer;clip-path:polygon(10px 0,100% 0,100% 100%,0 100%,0 10px)}
-.hbtn.pri{background:var(--orange);color:#180a02;border-color:var(--orange);box-shadow:0 0 22px -6px var(--orange)}
-.hbtn:active{transform:scale(.98)}
-.gaprow{display:flex;align-items:center;gap:12px;color:var(--dim);font-size:.72rem;text-transform:uppercase;letter-spacing:1px}
-.gaprow input{flex:1;accent-color:var(--orange)}
-.gaprow b{color:var(--text)}
-.whead{font-size:.66rem;color:var(--dim);text-transform:uppercase;letter-spacing:2px;margin:4px 0 8px}
-.wchips{display:flex;flex-wrap:wrap;gap:8px}
-.wchip{position:relative;border:1px solid var(--line);background:var(--panel2);color:var(--text);font:inherit;font-weight:700;
-  text-transform:uppercase;font-size:.76rem;padding:9px 12px;cursor:pointer;clip-path:polygon(7px 0,100% 0,100% 100%,0 100%,0 7px)}
-.wchip .as{color:var(--orange);font-weight:800;margin-left:6px}
-.wchip:hover{border-color:var(--orange)}
-
-/* ---- game setup ---- */
-.setgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}
-.setpill{border:1px solid var(--line);background:var(--panel2);padding:11px 12px;cursor:pointer;text-align:left;color:inherit;font:inherit;clip-path:polygon(8px 0,100% 0,100% 100%,0 100%,0 8px);display:grid;gap:3px}
-.setpill .k{font-size:.56rem;color:var(--dim);text-transform:uppercase;letter-spacing:1.5px}
-.setpill .v{font-weight:800;text-transform:uppercase;font-size:.9rem}
-.setpill.on{border-color:var(--orange)}.setpill.on .v{color:var(--orange)}
-.setpill.frenzy.on{border-color:var(--red);box-shadow:0 0 18px -7px var(--red)}.setpill.frenzy.on .v{color:var(--red)}
-.cta{width:100%;margin-top:14px;border:0;background:var(--orange);color:#180a02;font:inherit;font-weight:800;letter-spacing:2px;text-transform:uppercase;padding:16px;cursor:pointer;clip-path:polygon(14px 0,100% 0,100% 100%,0 100%,0 14px);box-shadow:0 0 24px -6px var(--orange)}
-/* ---- debrief ---- */
-.winner{text-align:center;border:1px solid var(--orange);background:linear-gradient(160deg,rgba(255,106,31,.14),transparent),var(--panel);padding:20px;margin-bottom:14px;clip-path:polygon(0 0,100% 0,100% calc(100% - 16px),calc(100% - 16px) 100%,0 100%)}
-.winner .k{font-size:.66rem;color:var(--dim);letter-spacing:3px;text-transform:uppercase}
-.winner .w{font-size:2rem;font-weight:800;text-transform:uppercase;color:var(--orange);text-shadow:0 0 18px rgba(255,106,31,.6)}
-.trow{display:flex;gap:10px;margin-bottom:14px}
-.tscore{flex:1;border:1px solid var(--line);border-top:3px solid var(--c);background:var(--panel);padding:12px;text-align:center}
-.tscore .t{font-size:.66rem;color:var(--c);text-transform:uppercase;letter-spacing:1px;font-weight:700}
-.tscore .s{font-size:2rem;font-weight:800}
-.drow{display:grid;grid-template-columns:auto 1fr auto auto;gap:12px;align-items:center;background:var(--panel);border:1px solid var(--line);padding:10px 14px;margin-bottom:8px;border-left:3px solid var(--c)}
-.drow .rk{color:var(--dim);font-weight:800}.drow .nm2{font-weight:700;text-transform:uppercase}
-.drow .st{color:var(--dim);font-size:.68rem;text-transform:uppercase}.drow .st b{color:var(--text)}
-.drow.mvp{--c:var(--yellow)}.drow.mvp .nm2{color:var(--yellow)}
-/* ---- bottom nav ---- */
-nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;
-  padding:6px 8px calc(6px + env(safe-area-inset-bottom));
-  background:linear-gradient(0deg,rgba(7,10,13,.98),rgba(7,10,13,.8));border-top:1px solid var(--line)}
-nav button{flex:1;background:none;border:0;color:var(--dim);font:inherit;font-size:.64rem;font-weight:700;text-transform:uppercase;
-  letter-spacing:1px;padding:8px 2px;cursor:pointer;display:grid;justify-items:center;gap:4px}
-nav button svg{width:22px;height:22px}
-nav button.on{color:var(--orange)}
-nav button.on svg{filter:drop-shadow(0 0 7px rgba(255,106,31,.9))}
+#nav{position:fixed;left:0;right:0;bottom:0;z-index:6;display:flex;padding:6px 8px calc(6px + env(safe-area-inset-bottom));background:linear-gradient(0deg,rgba(7,10,13,.98),rgba(7,10,13,.82));border-top:1px solid var(--line)}
+body:not([data-phase=lobby]) #nav{display:none}
+#nav button{flex:1;background:none;border:0;color:var(--dim);font:inherit;font-size:.62rem;font-weight:700;text-transform:uppercase;letter-spacing:1px;padding:8px 2px;cursor:pointer;display:grid;justify-items:center;gap:4px;clip-path:none;min-height:0}
+#nav button.on{color:var(--orange)}#nav button.on svg{filter:drop-shadow(0 0 7px rgba(255,106,31,.9))}
+#nav svg{width:22px;height:22px}
+.lobby h2:first-child{margin-top:14px}
 </style>
 </head>
 <body>
-<header>
-  <div class="hud">
-    <div class="mark"><span class="a">ALPHA</span><span>POINT</span></div>
-    <div class="spacer"></div>
-    <div class="readout"><span class="live"><span class="dot"></span>Online</span><span>Squad <b id="sq">4</b></span><span>PWR <b>87%</b></span></div>
-  </div>
-  <div class="title"><h1 id="scrTitle">Mission Select</h1><div class="ln"></div></div>
-  <div class="sub" id="scrSub">Choose your game — trigger confirms on the blaster</div>
-</header>
-
+<header class="host"><h1><span class="a">Alpha</span>Point</h1><label class="check"><input type="checkbox" id="sound"> Sound and announcer</label><button class="quiet" id="tvbtn">Open TV scoreboard</button></header>
 <main>
-  <!-- MISSIONS -->
-  <section class="screen on" id="s-missions">
-    <div class="grid" id="grid"></div>
-    <div class="bay" style="margin-top:16px">
-      <div class="whead">Game setup — <b id="cfgMode" style="color:var(--text)">Free-for-All</b></div>
-      <div class="setgrid">
-        <button class="setpill on" data-cfg><span class="k">Time limit</span><span class="v">5 min</span></button>
-        <button class="setpill" data-cfg><span class="k">Lives</span><span class="v">Unlimited</span></button>
-        <button class="setpill on" data-cfg><span class="k">Grenades</span><span class="v">On · 2 each</span></button>
-        <button class="setpill frenzy on" data-cfg><span class="k">Final Frenzy</span><span class="v">On · last 30s</span></button>
-      </div>
-      <button class="cta">◤ Deploy mission ▸</button>
+  <section class="lobby host">
+    <!-- SQUAD -->
+    <div class="screen on" id="scr-squad">
+      <h2>Squad</h2>
+      <p class="help">Hold the trigger while you switch a blaster on, then add it here.</p>
+      <div class="row"><button id="add">Add blaster</button><button class="quiet" id="all">Not listed? Show all devices</button><button class="quiet" id="bot">Add practice bot</button><button class="quiet" id="shuffle">Shuffle teams</button></div>
+      <p id="note" class="note" role="status" hidden></p>
+      <ul id="players"></ul>
+      <label class="vol">Blaster volume <input type="range" id="volume" min="0" max="31"></label>
+    </div>
+    <!-- MISSIONS -->
+    <div class="screen" id="scr-missions">
+      <h2>Mission Select</h2>
+      <div id="modes"></div>
+      <p id="how" class="help"></p>
+      <div id="settings"></div>
+      <button id="start" class="big"></button>
+      <h2>Leaderboard</h2><div id="hall"></div>
     </div>
   </section>
-
-  <!-- SQUAD -->
-  <section class="screen" id="s-squad">
-    <div id="ops"></div>
-    <button class="addop">＋ Add blaster</button>
+  <section id="lab" class="host"></section>
+  <section id="stage" aria-label="Scoreboard"></section>
+  <section class="controls host">
+    <div id="late"></div>
+    <div class="row"><button id="skip" class="quiet">Finish without them</button><button id="end" class="quiet">End game</button><button id="again">Play again</button><button id="back" class="quiet">Back to lobby</button></div>
+    <div id="rejoin" class="row"></div>
   </section>
-
-  <!-- ARMORY / SOUND LAB -->
-  <section class="screen" id="s-armory">
-    <div class="bay">
-      <div class="readlrg">
-        <button class="step" id="sdn">−</button>
-        <div class="snum"><div class="k">Sound</div><div class="v" id="snum">34</div><div class="lbl" id="slbl">Machine gun 3-4 round blast</div></div>
-        <button class="step" id="sup">＋</button>
-      </div>
-      <div class="wave" id="wave"></div>
-      <div class="actrow"><button class="hbtn" id="play">▶ Play</button><button class="hbtn pri" id="string">≋ String</button></div>
-      <div class="gaprow">Gap <input type="range" id="gap" min="40" max="600" step="10" value="110"> <b id="gapv">110ms</b></div>
-    </div>
-    <div class="bay">
-      <div class="whead">Assign sound <b id="asn" style="color:var(--text)">34</b> to a weapon — plays as you tap</div>
-      <div class="wchips" id="wchips"></div>
-    </div>
-  </section>
-
-  <!-- DEBRIEF -->
-  <section class="screen" id="s-debrief">
-    <div class="winner"><div class="k">Victory</div><div class="w">Red Team</div></div>
-    <div class="trow">
-      <div class="tscore" style="--c:var(--red)"><div class="t">Red</div><div class="s">18</div></div>
-      <div class="tscore" style="--c:var(--blue)"><div class="t">Blue</div><div class="s">11</div></div>
-    </div>
-    <div class="whead">Operatives</div>
-    <div id="debrief"></div>
-  </section>
+  <button id="labbtn" hidden></button>
 </main>
-
-<nav>
-  <button class="on" data-s="missions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Missions</button>
-  <button data-s="squad"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M15.5 20c0-2.2 1.3-4 3.5-4s3.5 1.8 3.5 4"/></svg>Squad</button>
-  <button data-s="armory"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h3l2-6 4 14 3-9 2 4h4"/></svg>Sound Lab</button>
-  <button data-s="debrief"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M7 3h10v18l-5-3-5 3z"/><path d="M9.5 8h5M9.5 12h5"/></svg>Debrief</button>
+<div id="range" hidden></div>
+<nav id="nav" class="host">
+  <button data-nav="scr-squad" class="on"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="9" cy="8" r="3"/><circle cx="17" cy="9" r="2.3"/><path d="M3 20c0-3.5 2.7-6 6-6s6 2.5 6 6M15.5 20c0-2.2 1.3-4 3.5-4s3.5 1.8 3.5 4"/></svg>Squad</button>
+  <button data-nav="scr-missions"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>Missions</button>
+  <button data-nav="lab"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 12h3l2-6 4 14 3-9 2 4h4"/></svg>Sound Lab</button>
 </nav>
-
 <script>
-const I={cross:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="8"/><path d="M12 2v4M12 18v4M2 12h4M18 12h4"/><circle cx="12" cy="12" r="1.5" fill="currentColor"/></svg>',
-flags:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 21V4M5 4h9l-2 3 2 3H5"/><path d="M19 21V9M19 9h-5"/></svg>',
-skull:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 2a8 8 0 0 0-5 14v3h10v-3a8 8 0 0 0-5-14z"/><circle cx="9" cy="11" r="1.6" fill="currentColor"/><circle cx="15" cy="11" r="1.6" fill="currentColor"/></svg>',
-bio:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M12 9V3M9.5 13.5 4 17M14.5 13.5 20 17"/></svg>',
-crown:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 8l4 4 5-7 5 7 4-4-2 11H5z"/></svg>',
-tag:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M3 12 12 3h8v8l-9 9z"/><circle cx="16" cy="8" r="1.6" fill="currentColor"/></svg>',
-shield:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 2 20 5v6c0 5-3.5 8-8 11-4.5-3-8-6-8-11V5z"/><path d="m9 12 2 2 4-4"/></svg>',
-bolt:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M13 2 4 14h7l-1 8 9-12h-7z"/></svg>',
-boss:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M4 7l3-3 2 3h6l2-3 3 3-2 4 2 3-4 4H8l-4-4 2-3z"/><circle cx="9.5" cy="11" r="1.4" fill="currentColor"/><circle cx="14.5" cy="11" r="1.4" fill="currentColor"/></svg>',
-base:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3v7M12 10a4 4 0 1 0 0 8 4 4 0 0 0 0-8z"/><path d="M5 21c1.5-3 4-4.5 7-4.5s5.5 1.5 7 4.5"/></svg>',
-drone:'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><circle cx="6" cy="6" r="2.4"/><circle cx="18" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="18" r="2.4"/><rect x="9.5" y="9.5" width="5" height="5" rx="1"/><path d="M8 8l-0.5-0.5M16 8l0.5-0.5M8 16l-0.5 0.5M16 16l0.5 0.5"/></svg>'};
-const MODES=[{nm:"Free-for-All",tg:"Everyone for themselves.",pl:"2+",ic:I.cross,c:"var(--orange)"},
-{nm:"Team Battle",tg:"2–4 squads, highest total wins.",pl:"2+",ic:I.flags,c:"var(--blue)"},
-{nm:"Last One Standing",tg:"Out of lives, out of the game.",pl:"2+",ic:I.skull,c:"var(--red)"},
-{nm:"Zombie Outbreak",tg:"Get tagged, join the horde.",pl:"3+",ic:I.bio,c:"var(--green)"},
-{nm:"King of the Hill",tg:"Steal the crown, hold it.",pl:"3+",ic:I.crown,c:"var(--yellow)"},
-{nm:"Tag",tg:"You're It. One hit passes it on.",pl:"2+",ic:I.tag,c:"var(--purple)"},
-{nm:"Protect the VIP",tg:"Guard your target.",pl:"4+",ic:I.shield,c:"var(--cyan)"},
-{nm:"Quick Draw",tg:"Solo: fastest trigger wins.",pl:"1+",ic:I.bolt,c:"var(--orange)"},
-{nm:"Boss Battle",tg:"One monster. Everyone hunts.",pl:"3+",ic:I.boss,c:"var(--red)"},
-{nm:"Base Station",tg:"Hold the base, defend it to score.",pl:"3+",ic:I.base,c:"var(--green)"},
-{nm:"Drone Hunt",tg:"Solo: blast the drone on your screen.",pl:"1",ic:I.drone,c:"var(--cyan)"}];
-const grid=document.getElementById('grid');
-MODES.forEach((m,i)=>{const el=document.createElement('button');el.className='card';el.style.setProperty('--c',m.c);el.style.setProperty('--d',(i*.05)+'s');el.setAttribute('aria-pressed','false');
-el.innerHTML=`<div class="tag">● Selected</div><div class="ic">${m.ic}</div><div class="nm">${m.nm}</div><div class="tg">${m.tg}</div><div class="mt"><span>◇ ${m.pl} players</span><span>▸</span></div>`;
-el.onclick=()=>{[...grid.children].forEach((c,j)=>c.setAttribute('aria-pressed',j===i?'true':'false'));if(navigator.vibrate)navigator.vibrate(10)};grid.appendChild(el)});
-
-/* squad */
-const TEAMS={Red:"var(--red)",Blue:"var(--blue)",Violet:"var(--purple)"};
-const LOADOUTS=["Normal","Rifle","SMG","Sniper","Strong (kid)","Super (kid)"];
-const OPS=[{n:"Dash",t:"Red",l:3,b:92},{n:"Mav",t:"Blue",l:2,b:78},{n:"Nova",t:"Red",l:1,b:100},{n:"Leo",t:"Blue",l:5,b:64}];
-document.getElementById('ops').innerHTML=OPS.map(o=>`<div class="op" style="--c:${TEAMS[o.t]}">
-<div class="av">${o.n[0]}</div>
-<div class="who"><div class="n">${o.n}</div><div class="d"><span class="team">${o.t} TEAM</span><span>◇ Connected</span><span>▸ ${o.b}%</span></div></div>
-<div class="ld"><div class="k">Loadout</div><select class="sel">${LOADOUTS.map((l,i)=>`<option ${i===o.l?'selected':''}>${l}</option>`).join('')}</select></div></div>`).join('');
-
-/* sound lab */
-const LABELS={0:"Beep, 1 sec",16:"Beep, 4 sec",17:"Hurting / dying",18:"Pickup ring",21:"Short buzz zap",22:"Game start / end",23:"Electric zap",24:"Pack 0 blast",25:"Pack 1 blast",29:"Recharge / respawn",31:"3-round power burst",32:"3-round burst",33:"3-round larger blast",34:"Machine gun 3-4 round blast",35:"3-4 round blast",36:"Damage alarm",37:"Charge blast"};
-const WEAPONS=[["Machine gun",34],["Charge",37],["Shotgun",35],["Area",23],["Grenade",33]];
-let si=34; const roles={}; WEAPONS.forEach(([w,d])=>roles[w]=d);
-const snum=document.getElementById('snum'),slbl=document.getElementById('slbl'),asn=document.getElementById('asn'),wave=document.getElementById('wave');
-for(let i=0;i<13;i++)wave.appendChild(document.createElement('i'));
-function pulse(ms){wave.classList.add('play');clearTimeout(pulse.t);pulse.t=setTimeout(()=>wave.classList.remove('play'),ms)}
-function drawSnd(){snum.textContent=si;asn.textContent=si;slbl.textContent=LABELS[si]||"— untagged —";
-document.getElementById('wchips').innerHTML=WEAPONS.map(([w])=>`<button class="wchip" data-w="${w}">${w}<span class="as">${roles[w]}</span></button>`).join('')}
-document.getElementById('sdn').onclick=()=>{si=Math.max(0,si-1);drawSnd()};
-document.getElementById('sup').onclick=()=>{si=Math.min(47,si+1);drawSnd()};
-document.getElementById('play').onclick=()=>pulse(700);
-document.getElementById('string').onclick=()=>pulse(+document.getElementById('gap').value*6);
-document.getElementById('gap').oninput=e=>document.getElementById('gapv').textContent=e.target.value+'ms';
-document.getElementById('wchips').onclick=e=>{const b=e.target.closest('[data-w]');if(!b)return;roles[b.dataset.w]=si;drawSnd();pulse(500);if(navigator.vibrate)navigator.vibrate(10)};
-drawSnd();
-
-/* game setup toggles */
-document.querySelectorAll('[data-cfg]').forEach(b=>b.onclick=()=>{b.classList.toggle('on');if(navigator.vibrate)navigator.vibrate(8)});
-
-/* debrief */
-const DEB=[{n:"Nova",t:"var(--red)",tags:7,acc:"62%",mvp:1},{n:"Mav",t:"var(--blue)",tags:6,acc:"55%"},{n:"Dash",t:"var(--red)",tags:5,acc:"48%"},{n:"Leo",t:"var(--blue)",tags:5,acc:"71%"}];
-document.getElementById('debrief').innerHTML=DEB.map((d,i)=>`<div class="drow ${d.mvp?'mvp':''}" style="--c:${d.t}"><span class="rk">${i+1}</span><span class="nm2">${d.n}${d.mvp?' ★ MVP':''}</span><span class="st">Tags <b>${d.tags}</b></span><span class="st">Acc <b>${d.acc}</b></span></div>`).join('');
-
-/* nav */
-const TITLES={missions:["Mission Select","Choose your game — trigger confirms on the blaster"],
-squad:["Blaster Manager","Name your operatives and set each loadout"],
-armory:["Sound Lab","Audition the blaster's sounds and arm your weapons"],
-debrief:["Debrief","Last mission results"]};
-document.querySelector('nav').onclick=e=>{const b=e.target.closest('[data-s]');if(!b)return;const s=b.dataset.s;
-document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x===b));
-document.querySelectorAll('.screen').forEach(x=>x.classList.toggle('on',x.id==='s-'+s));
-document.getElementById('scrTitle').textContent=TITLES[s][0];document.getElementById('scrSub').textContent=TITLES[s][1];
-scrollTo(0,0)};
+// Bottom-nav: swap lobby screens; Sound Lab opens the real Blaster Lab.
+document.getElementById('nav').addEventListener('click', e => {
+  const b = e.target.closest('[data-nav]'); if (!b) return;
+  if (b.dataset.nav === 'lab') { document.getElementById('labbtn').click(); return; }
+  document.querySelectorAll('#nav button').forEach(x => x.classList.toggle('on', x === b));
+  document.querySelectorAll('.lobby .screen').forEach(s => s.classList.toggle('on', s.id === b.dataset.nav));
+  scrollTo(0, 0);
+});
 </script>
-</body>
-</html>
+<script type="module" src="js/app.js?v=27"></script>
+</body></html>

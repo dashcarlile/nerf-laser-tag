@@ -1,7 +1,7 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=28";
-import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=28";
-import { makeLab } from "./lab.js?v=28";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=28";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=29";
+import { Blaster, Bot, chooseBlaster, hasBluetooth } from "./blaster.js?v=29";
+import { makeLab } from "./lab.js?v=29";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS } from "./powers.js?v=29";
 
 const $ = id => document.getElementById(id);
 
@@ -41,8 +41,7 @@ const TOUCH = matchMedia("(pointer: coarse)").matches || APPLE;
 
 // ---------- scoreboard: drawn from a plain snapshot, so the TV window shows exactly the same thing ----------
 function teamClass(p, s) { return s.teams ? `t${p.team}` : p.hw < 2 ? `t${p.hw}` : "solo"; }
-function drawStage(s) {
-  const el = $("stage");
+function drawStage(s, el = $("stage")) {
   if (s.phase === "lobby") {
     el.innerHTML = `<div class="idle"><p class="modename">${esc(s.mode)}</p><h2>Get ready</h2><p>${esc(s.how)}</p><div class="chips">${s.players.map(p => `<span class="chip ${s.teams ? "t" + p.team : "solo"}">${esc(p.name)}</span>`).join("")}</div></div>`;
     return;
@@ -76,7 +75,7 @@ if (TV) {
 // ---------- host ----------
 function host() {
   const blasters = [];
-  let game = null, phase = "lobby", startAt = 0, count = 0, feed = [], skip = false, run = 0, lastBeep = 0, lock = null, result = null, best = null;
+  let game = null, phase = "lobby", startAt = 0, count = 0, feed = [], skip = false, run = 0, lastBeep = 0, lock = null, result = null, best = null, lastDebrief = null;
   let modeId = store.get("mode", "ffa");
   if (!MODES[modeId]) modeId = "ffa";
   const settings = () => ({ ...{ mins: MODES[modeId].mins, lives: MODES[modeId].lives, target: MODES[modeId].target, bombs: MODES[modeId].bombs, cooldown: MODES[modeId].cooldown ?? 5, count: 10, ...MODES[modeId].extra }, ...store.get("set:" + modeId, {}) });
@@ -248,12 +247,18 @@ function host() {
     $("late").innerHTML = phase === "ending" ? blasters.filter(b => inGame(b) && !b.up).map(b => `<p>Bring ${esc(b.name)}'s blaster back in range to count its last hits.</p>`).join("") : "";
     $("skip").hidden = !$("late").innerHTML;
     $("rejoin").innerHTML = phase === "live" ? blasters.filter(b => inGame(b) && !b.bot).map(b => `<button class="quiet" data-rejoin="${blasters.indexOf(b)}">Restart ${esc(b.name)}</button>`).join("") : "";
-    hall();
+    hall(); renderDebrief();
     if (phase === "lobby") draw();
   }
   function hall() {
     const h = Object.entries(store.get("hall", {})).sort((a, b) => b[1].wins - a[1].wins || b[1].tags - a[1].tags).slice(0, 10);
     $("hall").innerHTML = h.length ? `<table><tr><th>Player</th><th>Wins</th><th>Games</th><th>Tags</th></tr>${h.map(([n, x]) => `<tr><td>${esc(n)}</td><td>${x.wins}</td><td>${x.games}</td><td>${x.tags}</td></tr>`).join("")}</table>` : "<p>Finish a game to start the leaderboard. Bots aren't counted.</p>";
+  }
+  function renderDebrief() {
+    const el = $("debrief"); if (!el) return;
+    const snap = lastDebrief || store.get("debrief", null);
+    if (!snap) { el.innerHTML = `<div class="idle"><h2>No missions yet</h2><p>Finish a game and its final scoreboard, awards and standouts land here to look back on.</p></div>`; return; }
+    drawStage(snap, el);
   }
 
   // ---------- running a game ----------
@@ -329,6 +334,7 @@ function host() {
       if (best?.[0] === "New best" && !blasterOf(p)?.bot) store.set(key, { name: p.name, score: p.score });
     }
     store.set("hall", hall); lock?.release?.();
+    lastDebrief = snapshot(); try { store.set("debrief", lastDebrief); } catch {}
     lobby(); draw();
   }
   function toLobby() { run++; blasters.forEach(b => b.stop()); game = null; phase = "lobby"; window.speechSynthesis?.cancel(); lock?.release?.(); lobby(); }

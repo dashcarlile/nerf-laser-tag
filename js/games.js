@@ -1,4 +1,4 @@
-import { dirOf, angle } from "./look.js?v=43";
+import { dirOf, angle } from "./look.js?v=44";
 // Rules engine: no Bluetooth and no page code in here, so every game can be tested without blasters.
 // To add a mini game, add an entry to MODES. Hooks: setup, hit, kill, respawn, tick, winner.
 
@@ -85,7 +85,7 @@ export const MODES = {
       if (g.stage === "rest") {
         const down = g.players.find(p => p.down);
         if (down) { g.banner = "Wait"; return; }   // a knocked-out blaster needs a few seconds to come back
-        g.stage = "walk"; g.pace = 0;
+        g.stage = "walk"; g.pace = 0; g.fx.ready?.();
       }
       if (g.stage === "walk") {
         if (g.pace < g.set.paces) { g.pace++; g.banner = String(g.pace); g.fx.say?.(g.banner); g.at = g.elapsed + g.set.paceSecs; }

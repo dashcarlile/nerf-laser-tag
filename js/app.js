@@ -1,11 +1,11 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=43";
-import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=43";
-import { makeLab } from "./lab.js?v=43";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, DAMAGE, settings as settings36 } from "./powers.js?v=43";
-import { makePhone } from "./phonesound.js?v=43";
-import { makeArena } from "./arena.js?v=43";
-import { Rules } from "./rules.js?v=43";
-import { makeStore, clean } from "./settings.js?v=43";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=44";
+import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=44";
+import { makeLab } from "./lab.js?v=44";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, DAMAGE, settings as settings36 } from "./powers.js?v=44";
+import { makePhone } from "./phonesound.js?v=44";
+import { makeArena } from "./arena.js?v=44";
+import { Rules } from "./rules.js?v=44";
+import { makeStore, clean } from "./settings.js?v=44";
 
 const $ = id => document.getElementById(id);
 
@@ -350,7 +350,7 @@ function host() {
     beep(1500, 300); say(`${s.name}'s grenade!`); draw();
   }
   const TOP_UP = 25;   // plenty of health, so quick hits can't outrun the refill
-  const startHP = b => game?.mode.topUp ? TOP_UP : game?.mode.oneShot ? 10 : (b.power && handicapHP(b.power)) || null;   // null: the blaster's own
+  const startHP = b => game?.mode.topUp ? TOP_UP : game?.mode.oneShot ? 1 : (b.power && handicapHP(b.power)) || null;   // null: the blaster's own
   function loadout(b) {   // the player's loadout, plus what the game itself needs
     const own = handicap(b.attr, b.power || 0), m = game?.mode;
     return m?.topUp ? settings36(own, { [MAXHP]: TOP_UP }) : m?.oneShot ? settings36(own, { [MAXHP]: 10, [DAMAGE]: 10 }) : own;
@@ -366,7 +366,8 @@ function host() {
     feed = []; result = null; skip = false; phase = "setup";
     game = new Game(modeId, list, settings(), {
       team: (p, hw) => { if (phase === "live") blasterOf(p)?.setTeam(hw); },
-      stop: p => { if (phase === "live") blasterOf(p)?.stop(); }, say, feed: addFeed, signal: () => beep(1500, 350) });
+      stop: p => { if (phase === "live") blasterOf(p)?.stop(); }, say, feed: addFeed, signal: () => beep(1500, 350),
+      ready: () => { if (game?.mode.oneShot && phase === "live") for (const b of blasters.filter(inGame)) b.send([0x39, 1]); } });   // 1 health before every draw, since coming back refills it: any hit then knocks them out, whatever the damage
     for (const b of list) { const p = inGame(b); b.boosted = false; p.maxHP = p.hp = startHP(b) ?? b.maxHP; p.ammo = b.maxAmmo; b.last = null; b.lastReload = 0; p.nades = (game.mode.solo || game.mode.test) ? 0 : GRENADES_PER; }
     lobby(); draw();
     await keepAwake();

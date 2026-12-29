@@ -1,11 +1,11 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=44";
-import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=44";
-import { makeLab } from "./lab.js?v=44";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, DAMAGE, settings as settings36 } from "./powers.js?v=44";
-import { makePhone } from "./phonesound.js?v=44";
-import { makeArena } from "./arena.js?v=44";
-import { Rules } from "./rules.js?v=44";
-import { makeStore, clean } from "./settings.js?v=44";
+import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=45";
+import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=45";
+import { makeLab } from "./lab.js?v=45";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, DAMAGE, settings as settings36 } from "./powers.js?v=45";
+import { makePhone } from "./phonesound.js?v=45";
+import { makeArena } from "./arena.js?v=45";
+import { Rules } from "./rules.js?v=45";
+import { makeStore, clean } from "./settings.js?v=45";
 
 const $ = id => document.getElementById(id);
 
@@ -366,9 +366,9 @@ function host() {
     feed = []; result = null; skip = false; phase = "setup";
     game = new Game(modeId, list, settings(), {
       team: (p, hw) => { if (phase === "live") blasterOf(p)?.setTeam(hw); },
-      stop: p => { if (phase === "live") blasterOf(p)?.stop(); }, say, feed: addFeed, signal: () => beep(1500, 350),
+      stop: p => { if (phase === "live") blasterOf(p)?.quietStop(); }, say, feed: addFeed, signal: () => beep(1500, 350),
       ready: () => { if (game?.mode.oneShot && phase === "live") for (const b of blasters.filter(inGame)) b.send([0x39, 1]); } });   // 1 health before every draw, since coming back refills it: any hit then knocks them out, whatever the damage
-    for (const b of list) { const p = inGame(b); b.boosted = false; p.maxHP = p.hp = startHP(b) ?? b.maxHP; p.ammo = b.maxAmmo; b.last = null; b.lastReload = 0; p.nades = (game.mode.solo || game.mode.test) ? 0 : GRENADES_PER; }
+    for (const b of list) { const p = inGame(b); b.boosted = false; p.maxHP = p.hp = startHP(b) ?? b.maxHP; p.ammo = b.maxAmmo; b.last = null; b.lastReload = 0; p.nades = (game.mode.solo || game.mode.test || game.mode.topUp) ? 0 : GRENADES_PER; }
     lobby(); draw();
     await keepAwake();
     await Promise.all(list.map(b => arm(b, inGame(b), game.secs)));

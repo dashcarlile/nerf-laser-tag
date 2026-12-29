@@ -1,7 +1,7 @@
 // Blaster Lab: find out what a real blaster can do, how wide its beam is, and whether it can hit targets on a TV.
-import { WHEN, WHO } from "./rules.js?v=44";
-import { POWERS, KINDS, Power, settings, cleanPower, DEFAULT_SOUNDS } from "./powers.js?v=44";
-import { PHONE_SOUNDS, MOMENTS } from "./blaster.js?v=44";
+import { WHEN, WHO } from "./rules.js?v=45";
+import { POWERS, KINDS, Power, settings, cleanPower, DEFAULT_SOUNDS } from "./powers.js?v=45";
+import { PHONE_SOUNDS, MOMENTS } from "./blaster.js?v=45";
 export const FEET = [0, 1, 2, 3, 5], PER_STEP = 4;
 
 // Matches shots with the hits they caused. The two reports come from different blasters, so either can arrive first.

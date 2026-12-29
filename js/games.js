@@ -1,4 +1,4 @@
-import { dirOf, angle } from "./look.js?v=44";
+import { dirOf, angle } from "./look.js?v=45";
 // Rules engine: no Bluetooth and no page code in here, so every game can be tested without blasters.
 // To add a mini game, add an entry to MODES. Hooks: setup, hit, kill, respawn, tick, winner.
 
@@ -78,20 +78,24 @@ export const MODES = {
     winner(g) { const s = g.players[0]; return { title: `${s.name} downed ${g.downed} drone${g.downed === 1 ? "" : "s"}`, ids: [s.id] }; } },
   western: { name: "Western Showdown", tag: "Count your paces, turn and draw", min: 2, max: 2, mins: 15, cooldown: 1, live: true, oneShot: true,   // oneShot: any hit knocks the other blaster out
     extra: { paces: 10, paceSecs: 1, wins: 3 },
-    how: "A duel for the first two blasters in the list. Stand back to back and take one step for each number called. After the last pace there's a pause, then a beep and DRAW! Turn and fire: one shot kills and wins the round. Fire early and your rival gets the round.",
+    how: "A duel for the first two blasters in the list. Stand back to back and take one step for each number called. Between rounds, a countdown gives you time to get back together. After the last pace there's a pause, then a beep and DRAW! Turn and fire: one shot kills and wins the round. Fire early and your rival gets the round.",
     setup(g) { g.players.forEach((p, i) => g.role(p, "", i ? BLUE : RED)); g.round = 0; newDuel(g, "Back to back."); },
     tick(g) {
+      if (g.stage === "rest" && g.players.some(p => p.down)) { g.at = Math.max(g.at, g.elapsed + 6); g.banner = "Wait"; return; }   // a knocked-out blaster needs a few seconds to come back
+      if (g.stage === "rest" && g.again) {   // between rounds: count down, then start the paces over from 1
+        const left = g.at - g.elapsed;
+        if (left > 0) { g.banner = left <= 5 ? String(left) : "Back to back"; if (left <= 5) g.fx.say?.(g.banner); return; }
+      }
       if (g.elapsed < g.at) return;
       if (g.stage === "rest") {
-        const down = g.players.find(p => p.down);
-        if (down) { g.banner = "Wait"; return; }   // a knocked-out blaster needs a few seconds to come back
         g.stage = "walk"; g.pace = 0; g.fx.ready?.();
+        if (g.again) { g.banner = "Walk!"; g.fx.say?.(g.banner); g.at = g.elapsed + 1; return; }
       }
       if (g.stage === "walk") {
         if (g.pace < g.set.paces) { g.pace++; g.banner = String(g.pace); g.fx.say?.(g.banner); g.at = g.elapsed + g.set.paceSecs; }
         else { g.stage = "hold"; g.banner = "Steady"; g.at = g.elapsed + 1 + Math.floor(g.rng() * 4); }
       } else if (g.stage === "hold") { g.stage = "draw"; g.banner = "DRAW!"; g.drawAt = g.now; g.at = g.elapsed + 15; g.fx.signal?.(); }
-      else if (g.stage === "draw") newDuel(g, "Nobody hit. Go again.");
+      else if (g.stage === "draw") newDuel(g, "Nobody hit. Go again.", true);
     },
     shot(g, p) {
       if (g.stage !== "walk" && g.stage !== "hold") return;
@@ -167,7 +171,7 @@ export const MODES = {
       if (!s || s === v) return;
       if (s.target === v.id) { g.add(s, 30); newTarget(g, s); g.say(`${s.name} collects the bounty on ${v.name}!`); } else g.add(s, -10);
     } },
-  potato: { name: "Hot Potato", tag: "Pass the bomb before it blows", min: 3, mins: 15, bombs: 2, live: true,
+  potato: { name: "Hot Potato", tag: "Pass the bomb before it blows", min: 3, mins: 15, bombs: 2, live: true, topUp: true,   // topUp: hits only pass the bomb, they never knock a blaster out
     how: "One player (red) holds the bomb. Hit anyone to pass it. When it blows, the holder loses a life. No one can see the fuse. The last player left wins.",
     setup(g) { for (const p of g.players) { p.livesLeft = g.set.bombs; g.role(p, "", BLUE); } bomb(g, pick(g, g.players), true); },
     hit(g, s, v) { if (s.role === "Bomb" && !v.out) { g.role(s, "", BLUE); g.add(s, 5); bomb(g, v); } },
@@ -201,11 +205,11 @@ export const MODES = {
     } },
 };
 
-function newDuel(g, text) { g.stage = "rest"; g.banner = "Ready"; g.at = g.elapsed + 5; g.say(`${text} Round ${g.round + 1}.`); }
+function newDuel(g, text, again) { g.stage = "rest"; g.again = again; g.banner = again ? "Back to back" : "Ready"; g.at = g.elapsed + (again ? 9 : 5); g.say(`${text} Round ${g.round + 1}.`); }
 function winDuel(g, p, why) {
   p.score++; g.round++;
   if (p.score >= g.set.wins) { g.fx.feed?.(why); return g.finish(`${p.score} rounds won`); }
-  newDuel(g, `${why} ${p.name} takes it.`);
+  newDuel(g, `${why} ${p.name} takes it.`, true);
 }
 function spawnDrone(g) {
   const hard = Math.min(1, g.downed / 20), r = g.rng, first = !g.made;

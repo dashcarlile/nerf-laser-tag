@@ -1,6 +1,6 @@
 // Saved settings: everything a player chose, with undo, reset and copy/load. Scores and test results are saved too, but none of these touch them.
-import { cleanPower, HANDICAPS } from "./powers.js?v=46";
-import { PHONE_SOUNDS, MOMENTS } from "./blaster.js?v=46";
+import { cleanPower, HANDICAPS } from "./powers.js?v=47";
+import { PHONE_SOUNDS, MOMENTS } from "./blaster.js?v=47";
 
 const int = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const isObj = v => !!v && typeof v === "object" && !Array.isArray(v);

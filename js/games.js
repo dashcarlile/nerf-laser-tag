@@ -1,9 +1,26 @@
-import { dirOf, angle } from "./look.js?v=46";
+import { dirOf, angle } from "./look.js?v=47";
 // Rules engine: no Bluetooth and no page code in here, so every game can be tested without blasters.
 // To add a mini game, add an entry to MODES. Hooks: setup, hit, kill, respawn, tick, winner.
 
 export const TEAMS = ["Red", "Blue", "Green", "Yellow"];
 export const NO_LIMIT = 255;
+// Choices that only show for games where they matter
+export const canFight = m => !m.solo && !m.test && !m.topUp && !m.oneShot;   // hits wear down health and knock people out
+export const canAmmo = m => !m.solo && !m.test && !m.oneShot;
+export const HITS = [1, 2, 3, 4, 5, 6, 8, 10, 15];   // health, as hits from an ordinary blaster
+export const WAITS = [0, 1, 3, 5, 10, 15, 25];   // beeps before coming back. The blaster adds about 5 seconds. 0: no wait, the phone keeps the health and score
+export const NADES = 2, HIT = 2, SAFE = 2;   // usual grenades, usual damage per hit, and seconds a player can't be hit after a tag with no wait
+// One hit in a game with no wait. Says what it did: "safe" (ignored), "heal", "hit" or "tag"
+export function takeHit(g, v, pid, hw, dmg, now) {
+  const s = g.byPid(pid); if (!s || s === v || v.out) return "safe";
+  if (v.hw !== SOLO && hw === v.hw) { v.hp = Math.min(v.maxHP, v.hp + dmg); g.hit(v.id, pid, v.hp, hw); return "heal"; }
+  if (now < (v.safeUntil ?? 0) || (g.mode.teams && s.team === v.team)) return "safe";
+  v.hp = Math.max(0, v.hp - dmg); g.hit(v.id, pid, v.hp, hw);
+  if (v.hp) return "hit";
+  tagNow(g, v, pid, now); return "tag";
+}
+export function tagNow(g, v, pid, now) { g.kill(v.id, null, pid); v.safeUntil = now + SAFE; if (!v.out) g.respawn(v.id); }
+
 const RED = 0, BLUE = 1, SOLO = 2;   // the only three colours the blasters themselves know
 
 const pick = (g, list) => list[Math.floor(g.rng() * list.length)];

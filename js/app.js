@@ -1,11 +1,11 @@
-import { MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=46";
-import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=46";
-import { makeLab } from "./lab.js?v=46";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, DAMAGE, settings as settings36 } from "./powers.js?v=46";
-import { makePhone } from "./phonesound.js?v=46";
-import { makeArena } from "./arena.js?v=46";
-import { Rules } from "./rules.js?v=46";
-import { makeStore, clean } from "./settings.js?v=46";
+import { canFight, canAmmo, HITS, WAITS, NADES, HIT, SAFE, takeHit, tagNow, MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=47";
+import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=47";
+import { makeLab } from "./lab.js?v=47";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, DAMAGE, settings as settings36 } from "./powers.js?v=47";
+import { makePhone } from "./phonesound.js?v=47";
+import { makeArena } from "./arena.js?v=47";
+import { Rules } from "./rules.js?v=47";
+import { makeStore, clean } from "./settings.js?v=47";
 
 const $ = id => document.getElementById(id);
 
@@ -80,7 +80,7 @@ function host() {
   let game = null, phase = "lobby", startAt = 0, count = 0, feed = [], skip = false, run = 0, lastBeep = 0, lock = null, result = null, best = null, lastDebrief = null;
   let modeId = store.get("mode", "ffa");
   if (!MODES[modeId]) modeId = "ffa";
-  const settings = () => ({ ...{ mins: MODES[modeId].mins, lives: MODES[modeId].lives, target: MODES[modeId].target, bombs: MODES[modeId].bombs, cooldown: MODES[modeId].cooldown ?? 5, count: 10, ...MODES[modeId].extra }, ...store.get("set:" + modeId, {}) });
+  const settings = () => ({ ...{ mins: MODES[modeId].mins, lives: MODES[modeId].lives, target: MODES[modeId].target, bombs: MODES[modeId].bombs, cooldown: MODES[modeId].cooldown ?? 5, health: 0, nades: NADES, ammo: 0, count: 10, ...MODES[modeId].extra }, ...store.get("set:" + modeId, {}) });
   const others = b => game.players.filter(p => p.pid !== b.pid).map(p => p.pid);
   const blasterOf = p => blasters.find(b => b.id === p.id);
   const inGame = b => game?.byId(b.id);
@@ -176,12 +176,14 @@ function host() {
       const c = d[0];
       for (const pw of [...powers.values()]) pw.heard(b, d, Date.now());
       if (phase === "live") {
-        if (c === 0x30) { b.saw(d[2], "h"); b.last = d[2]; game.hit(b.id, d[2], d[4], d[1]); if (game.mode.topUp && d[4] > 0) { b.send([0x39, p.maxHP]); p.hp = p.maxHP; } if (d[4] > 0) moment(b, "hit"); }
+        if (c === 0x30) { b.saw(d[2], "h"); b.last = d[2];
+          if (noWait()) { const r = takeHit(game, p, d[2], d[1], d[3] || HIT, (Date.now() - startAt) / 1000); if (p.out) b.quietStop(); else b.send([0x39, TOP_UP]); if (r === "tag") { beep(300, 250); moment(b, "down"); } else if (r === "hit") moment(b, "hit"); return draw(); }
+          game.hit(b.id, d[2], d[4], d[1]); if (game.mode.topUp && d[4] > 0) { b.send([0x39, p.maxHP]); p.hp = p.maxHP; } if (d[4] > 0) moment(b, "hit"); }
         else if (c === 0x3E) { if (b.last) b.saw(b.last, "e"); game.kill(b.id, d.length > 2 && p.startLives !== NO_LIMIT ? d[2] : null, b.last); b.last = null; beep(300, 250); moment(b, "down"); }
-        else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; moment(b, "back"); }
+        else if (c === 0x3F) { game.respawn(b.id); p.ammo = b.maxAmmo; const hp = startHP(b); if (hp) b.send([0x39, hp]); moment(b, "back"); }
         else if (c === 0x52) { const now = Date.now(); if (p.nades > 0 && b.lastReload && now - b.lastReload < 700) { b.lastReload = 0; throwNade(b, p); } else b.lastReload = now; }
       }
-      if (c === 0x32) { p.ammo = d[2]; if (phase === "live") { if (!powers.has(b) || b.phone) b.playSound(gun); p.shots++; if (game.mode.arena) arena.aim(); game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
+      if (c === 0x32) { p.ammo = d[2]; if (game.set.ammo && canAmmo(game.mode) && phase === "live" && d[2] <= 5) { b.send([0x3B, b.maxAmmo]); p.ammo = b.maxAmmo; } if (phase === "live") { if (!powers.has(b) || b.phone) b.playSound(gun); p.shots++; if (game.mode.arena) arena.aim(); game.shot(b.id, (Date.now() - startAt) / 1000); if (game.mode.test) addFeed(`${b.name} fired shot ${p.shots} (${p.ammo} ammo left)`); } }
       else if (c === 0x31) p.ammo = d[1];
     },
     async link(b, up) {
@@ -202,7 +204,8 @@ function host() {
       for (let i = 0; i < m.e; i++) g.kill(b.id, null, m.pid, true);
     }
     if (r.shots != null) p.shots = Math.max(p.shots, r.shots);
-    if (r.state && phase === "live") { p.hp = r.state.hp; p.ammo = r.state.ammo; p.down = r.state.hp === 0; }
+    if (r.state && phase === "live" && noWait()) b.send([0x39, TOP_UP]);
+    else if (r.state && phase === "live") { p.hp = r.state.hp; p.ammo = r.state.ammo; p.down = r.state.hp === 0; }
   }
   function setup(b, saved) { const s = clean("b:" + b.id, saved); b.power = s.power; b.sound = s.sound; b.phone = s.phone; b.gap = s.gap ?? 0; b.sound2 = s.sound2 ?? ""; b.rep = !!s.rep; }
   function reload(all) {   // settings were undone, reset or loaded: use them now
@@ -284,6 +287,8 @@ function host() {
   }, 500);
 
   // ---------- lobby ----------
+  const pick = document.createElement("div"); pick.id = "pick"; pick.append($("how"), $("settings"), $("start")); $("modes").append(pick);
+  let shownMode = null;
   function lobby() {
     const m = MODES[modeId], s = settings(), ready = blasters.filter(b => b.up);
     document.body.dataset.phase = phase;
@@ -300,12 +305,18 @@ function host() {
     const card = id => { const x = MODES[id]; if (!x) return ""; const [c, ic] = MC[id] || ["orange", "cross"];
       return `<button data-mode="${id}" aria-pressed="${id === modeId}" style="--c:var(--${c})"><span class="mi">${MI[ic] || MI.cross}</span>${x.live ? '<span class="rng">◎ in range</span>' : ""}<b>${x.name}</b><span>${x.tag}</span><small>${x.min}+ ${x.unit ?? (x.min > 1 ? "players" : "player")}</small></button>`; };
     const shown = new Set(TIERS.flatMap(([, ids]) => ids));
+    if (shownMode !== modeId) {   // the chosen game opens its options right underneath
+    shownMode = modeId; pick.remove();
     $("modes").innerHTML = TIERS.map(([label, ids]) => `<div class="tier" style="grid-column:1/-1">${label}</div>` + ids.map(card).join("")).join("")
       + Object.keys(MODES).filter(id => !shown.has(id)).map(card).join("");
+    $("modes").querySelector("[aria-pressed=true]").after(pick);
+    }
     $("how").textContent = m.how + (m.live ? " Stay within Bluetooth range of the phone." : "");
     const f = (k, l, min, max) => `<label>${l}<input type="number" data-set="${k}" value="${s[k]}" min="${min}" max="${max}"></label>`;
+    const sel = (k, l, list) => `<label>${l}<select data-set="${k}">${(list.some(([n]) => n === s[k]) ? list : [...list, [s[k], k === "cooldown" ? `~${s[k] + 5} seconds` : s[k]]].sort((a, b) => a[0] - b[0])).map(([n, t]) => `<option value="${n}" ${n === s[k] ? "selected" : ""}>${t}</option>`).join("")}</select></label>`;
     if (!$("settings").contains(document.activeElement))
-      $("settings").innerHTML = f("mins", "Minutes", 1, 60) + (m.lives ? f("lives", "Lives", 1, 20) : "") + (m.target ? f("target", "Tags to win", 1, 50) : "") + (m.bombs ? f("bombs", "Bomb lives", 1, 10) : "") + (m.extra ? f("paces", "Paces", 1, 30) + f("paceSecs", "Seconds per pace", 1, 5) + f("wins", "Rounds to win", 1, 10) : "") + f("cooldown", "Respawn beeps", 1, 60) + f("count", "Countdown (sec)", 0, 60);
+      $("settings").innerHTML = (canFight(m) ? sel("health", "Health", [[0, "Normal"], ...HITS.map(n => [n, `${n} hit${n > 1 ? "s" : ""}`])]) + sel("cooldown", "Respawn", WAITS.map(n => [n, n ? `~${n + 5} seconds` : "No wait"])) + sel("nades", "Grenades each", [0, 1, 2, 3, 4, 5].map(n => [n, n || "None"])) : "")
+        + (canAmmo(m) ? sel("ammo", "Ammo", [[0, "Normal"], [1, "Unlimited"]]) : "") + f("mins", "Minutes", 1, 60) + (m.lives ? f("lives", "Lives", 1, 20) : "") + (m.target ? f("target", "Tags to win", 1, 50) : "") + (m.bombs ? f("bombs", "Bomb lives", 1, 10) : "") + (m.extra ? f("paces", "Paces", 1, 30) + f("paceSecs", "Seconds per pace", 1, 5) + f("wins", "Rounds to win", 1, 10) : "") + f("count", "Countdown (sec)", 0, 60) + (canFight(m) && s.cooldown === 0 ? `<p class="help">No wait: a knockout still counts, but you play right on and can't be hit for ${SAFE} seconds. The phone keeps score, so stay within about 30 feet of it.</p>` : "");
     const sides = new Set(ready.map(b => b.team)).size;
     const why = ready.length < m.min ? `Needs ${m.min} connected ${m.unit ?? "players"} (${ready.length} now)` : m.teams && sides < 2 ? "Put players on at least two teams" : "";
     $("start").disabled = !!why; $("start").textContent = why || `Start ${m.name}`;
@@ -332,17 +343,18 @@ function host() {
   }
 
   // ---------- running a game ----------
-  const GRENADE_DMG = 4, GRENADES_PER = 2;
+  const GRENADE_DMG = 4;
   function throwNade(shooterB, s) {   // area attack: every enemy still in the game loses health at once
     if (s.nades <= 0) return;
     s.nades--;
     let hitCount = 0;
     for (const v of game.players) {
-      if (v === s || v.down || v.out || !v.up) continue;
+      if (v === s || v.down || v.out || !v.up || (noWait() && (Date.now() - startAt) / 1000 < (v.safeUntil ?? 0))) continue;
       if (game.mode.teams && v.team === s.team) continue;
       const vb = blasterOf(v), cur = v.hp ?? v.maxHP ?? 10, newHP = Math.max(0, cur - GRENADE_DMG);
       v.hp = newHP; s.hits++;
-      if (vb) { vb.last = s.pid; vb.send([0x39, newHP]); }   // 0 makes a real blaster report 0x3E (down), credited to the thrower via b.last
+      if (noWait()) { if (!newHP) { tagNow(game, v, s.pid, (Date.now() - startAt) / 1000); if (v.out) vb?.quietStop(); } }
+      else if (vb) { vb.last = s.pid; vb.send([0x39, newHP]); }   // 0 makes a real blaster report 0x3E (down), credited to the thrower via b.last
       hitCount++;
     }
     shooterB.send([0x4E, DEFAULT_SOUNDS.grenade, 1]);   // built-in explosion sound
@@ -350,14 +362,19 @@ function host() {
     beep(1500, 300); say(`${s.name}'s grenade!`); draw();
   }
   const TOP_UP = 25;   // plenty of health, so quick hits can't outrun the refill
-  const startHP = b => game?.mode.topUp ? TOP_UP : game?.mode.oneShot ? 1 : (b.power && handicapHP(b.power)) || null;   // null: the blaster's own
+  const noWait = () => !!game && canFight(game.mode) && game.set.cooldown === 0;   // the blasters are never knocked out: the phone keeps their health
+  function fullHP(b) {   // the health a player starts with, or null for the blaster's own. Kid boosts still count on top of the game's choice
+    const boost = (b.power && handicapHP(b.power)) || null, hits = game && canFight(game.mode) ? game.set.health : 0;
+    return hits ? Math.min(60, Math.round(hits * HIT * (boost ?? 10) / 10)) : boost;
+  }
+  const startHP = b => game?.mode.topUp || noWait() ? TOP_UP : game?.mode.oneShot ? 1 : fullHP(b);   // what the blaster itself is told
   function loadout(b) {   // the player's loadout, plus what the game itself needs
     const own = handicap(b.attr, b.power || 0), m = game?.mode;
-    return m?.topUp ? settings36(own, { [MAXHP]: TOP_UP }) : m?.oneShot ? settings36(own, { [MAXHP]: 10, [DAMAGE]: 10 }) : own;
+    return m?.oneShot ? settings36(own, { [MAXHP]: 10, [DAMAGE]: 10 }) : m && startHP(b) ? settings36(own, { [MAXHP]: startHP(b) }) : own;
   }
   async function arm(b, p, secs) {
     // 10 spare seconds: this page ends the game, and the blaster stops itself soon after if it is out of range
-    await b.setup({ pid: p.pid, team: p.hw, lives: p.startLives === NO_LIMIT ? NO_LIMIT : p.livesLeft, secs: secs + 10, cooldown: settings().cooldown, others: others(b) });
+    await b.setup({ pid: p.pid, team: p.hw, lives: p.startLives === NO_LIMIT || noWait() ? NO_LIMIT : p.livesLeft, secs: secs + 10, cooldown: Math.max(1, game.set.cooldown), others: others(b) });
     if (b.attr) b.send(loadout(b));   // per-player power handicap: damage/maxHP/reload, re-applied each game (0x36, never saved to the blaster). HP itself is set just after start().
   }
   async function start() {
@@ -368,7 +385,7 @@ function host() {
       team: (p, hw) => { if (phase === "live") blasterOf(p)?.setTeam(hw); },
       stop: p => { if (phase === "live") blasterOf(p)?.quietStop(); }, say, feed: addFeed, signal: () => beep(1500, 350),
       ready: () => { if (game?.mode.oneShot && phase === "live") for (const b of blasters.filter(inGame)) b.send([0x39, 1]); } });   // 1 health before every draw, since coming back refills it: any hit then knocks them out, whatever the damage
-    for (const b of list) { const p = inGame(b); b.boosted = false; p.maxHP = p.hp = startHP(b) ?? b.maxHP; p.ammo = b.maxAmmo; b.last = null; b.lastReload = 0; p.nades = (game.mode.solo || game.mode.test || game.mode.topUp) ? 0 : GRENADES_PER; }
+    for (const b of list) { const p = inGame(b); b.boosted = false; p.maxHP = p.hp = (noWait() ? fullHP(b) : startHP(b)) ?? b.maxHP; p.ammo = b.maxAmmo; b.last = null; b.lastReload = 0; p.nades = canFight(game.mode) ? game.set.nades : 0; }
     lobby(); draw();
     await keepAwake();
     await Promise.all(list.map(b => arm(b, inGame(b), game.secs)));
@@ -439,13 +456,13 @@ function host() {
   const keep = b => { if (!b.bot) store.set("b:" + b.id, { name: b.name, team: b.team, power: b.power || 0, sound: b.sound, phone: b.phone, gap: b.gap || undefined, sound2: b.sound2 || undefined, rep: b.rep }); };
   document.addEventListener("click", async e => {
     const t = e.target.closest("[data-mode],[data-drop],[data-rejoin]"); if (!t) return;
-    if (t.dataset.mode) { modeId = t.dataset.mode; store.set("mode", modeId); }
+    if (t.dataset.mode) { modeId = t.dataset.mode; store.set("mode", modeId); lobby(); $("modes").querySelector("[aria-pressed=true]").scrollIntoView({ block: "start", behavior: "smooth" }); return; }
     else if (t.dataset.drop) { const b = blasters.splice(+t.dataset.drop, 1)[0]; b.close(); store.set("guns", store.get("guns", []).filter(g => g.id !== b.id)); }
     else if (phase === "live") {   // blaster was switched off and on again mid-game
       const b = blasters[+t.dataset.rejoin], p = inGame(b);
       if (!b.up || p.out) return;
       await arm(b, p, game.secs - game.elapsed); if (phase !== "live") return;
-      await b.start(); p.hp = b.maxHP; p.down = false; addFeed(`${b.name} is back in the game`);
+      await b.start(); const hp = startHP(b); if (hp) b.send([0x39, hp]); p.hp = p.maxHP; p.down = false; addFeed(`${b.name} is back in the game`);
     }
     lobby();
   });
@@ -461,7 +478,7 @@ function host() {
     if (d.name) { const b = blasters[+d.name]; b.name = v.trim() || b.name; keep(b); }
     else if (d.team) { const b = blasters[+d.team]; b.team = +v; keep(b); }
     else if (d.power) { const b = blasters[+d.power]; b.power = +v; keep(b); }
-    else if (d.set) { const x = e.target; store.set("set:" + modeId, { ...store.get("set:" + modeId, {}), [d.set]: Math.min(+x.max, Math.max(+x.min, Math.round(+v) || 0)) }); x.blur(); }
+    else if (d.set) { const x = e.target; store.set("set:" + modeId, { ...store.get("set:" + modeId, {}), [d.set]: x.tagName === "SELECT" ? +v : Math.min(+x.max, Math.max(+x.min, Math.round(+v) || 0)) }); x.blur(); }
     else return;
     e.target.blur(); lobby();
   });

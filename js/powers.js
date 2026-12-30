@@ -1,4 +1,4 @@
-import { WHEN, WHO } from "./rules.js?v=45";
+import { WHEN, WHO } from "./rules.js?v=46";
 // Power-ups, for the Blaster Lab and for games.
 // They change a blaster's settings with 0x36 only. 0x57, which would save them for good, is never sent.
 export const POWERS = {

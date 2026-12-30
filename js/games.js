@@ -1,4 +1,4 @@
-import { dirOf, angle } from "./look.js?v=45";
+import { dirOf, angle } from "./look.js?v=46";
 // Rules engine: no Bluetooth and no page code in here, so every game can be tested without blasters.
 // To add a mini game, add an entry to MODES. Hooks: setup, hit, kill, respawn, tick, winner.
 
@@ -102,7 +102,7 @@ export const MODES = {
       winDuel(g, g.players.find(x => x !== p), `${p.name} fired early!`);
     },
     hit(g, s) { if (g.stage === "draw") winDuel(g, s, `Hit in ${Math.max(0, g.now - g.drawAt).toFixed(1)} seconds.`); } },
-  tag: { name: "Tag", tag: "You're It! One hit passes it on", min: 2, mins: 5, live: true,
+  tag: { name: "Tag", tag: "You're It! One hit passes it on", min: 2, mins: 5, live: true, topUp: true,
     how: "Whoever is It turns red and everyone else is blue. If you're It, hit anyone once to make them It. No tag-backs for 3 seconds. You earn 1 point for every second you're not It.",
     setup(g) { for (const p of g.players) g.role(p, "", BLUE); g.safeUntil = 0; makeIt(g, pick(g, g.players)); },
     hit(g, s, v) {

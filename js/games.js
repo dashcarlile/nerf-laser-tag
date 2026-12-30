@@ -1,4 +1,4 @@
-import { dirOf, angle } from "./look.js?v=47";
+import { dirOf, angle } from "./look.js?v=48";
 // Rules engine: no Bluetooth and no page code in here, so every game can be tested without blasters.
 // To add a mini game, add an entry to MODES. Hooks: setup, hit, kill, respawn, tick, winner.
 
@@ -188,7 +188,7 @@ export const MODES = {
       if (!s || s === v) return;
       if (s.target === v.id) { g.add(s, 30); newTarget(g, s); g.say(`${s.name} collects the bounty on ${v.name}!`); } else g.add(s, -10);
     } },
-  potato: { name: "Hot Potato", tag: "Pass the bomb before it blows", min: 3, mins: 15, bombs: 2, live: true, topUp: true,   // topUp: hits only pass the bomb, they never knock a blaster out
+  potato: { name: "Hot Potato", tag: "Pass the bomb before it blows", min: 3, mins: 2, bombs: 2, live: true, topUp: true,   // topUp: hits only pass the bomb, they never knock a blaster out
     how: "One player (red) holds the bomb. Hit anyone to pass it. When it blows, the holder loses a life. No one can see the fuse. The last player left wins.",
     setup(g) { for (const p of g.players) { p.livesLeft = g.set.bombs; g.role(p, "", BLUE); } bomb(g, pick(g, g.players), true); },
     hit(g, s, v) { if (s.role === "Bomb" && !v.out) { g.role(s, "", BLUE); g.add(s, 5); bomb(g, v); } },

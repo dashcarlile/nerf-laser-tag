@@ -1,11 +1,11 @@
-import { canFight, canAmmo, HITS, WAITS, NADES, HIT, SAFE, takeHit, tagNow, MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=47";
-import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=47";
-import { makeLab } from "./lab.js?v=47";
-import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, DAMAGE, settings as settings36 } from "./powers.js?v=47";
-import { makePhone } from "./phonesound.js?v=47";
-import { makeArena } from "./arena.js?v=47";
-import { Rules } from "./rules.js?v=47";
-import { makeStore, clean } from "./settings.js?v=47";
+import { canFight, canAmmo, HITS, WAITS, NADES, HIT, SAFE, takeHit, tagNow, MODES, TEAMS, NO_LIMIT, Game } from "./games.js?v=48";
+import { Blaster, Bot, chooseBlaster, hasBluetooth, knownBlasters, nearby } from "./blaster.js?v=48";
+import { makeLab } from "./lab.js?v=48";
+import { HANDICAPS, handicap, handicapHP, DEFAULT_SOUNDS, Power, powerList, MAXHP, DAMAGE, settings as settings36 } from "./powers.js?v=48";
+import { makePhone } from "./phonesound.js?v=48";
+import { makeArena } from "./arena.js?v=48";
+import { Rules } from "./rules.js?v=48";
+import { makeStore, clean } from "./settings.js?v=48";
 
 const $ = id => document.getElementById(id);
 
